@@ -239,7 +239,7 @@
     <div class="tb" id="tbAtk">⚔</div>
   </div>
 </div>
-<div id="stamp">build 261216-2256</div>
+<div id="stamp">build 261216-2316</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -273,14 +273,34 @@ addEventListener('unhandledrejection', ev=>{ const d=document.getElementById('er
    0. core
    ============================================================ */
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));
+/* Device tier, decided once at boot and never changed at runtime, so nothing
+   can oscillate and flicker. Weak = integrated graphics or software GL: those
+   are fill-rate and per-fragment bound, so they get one pixel per screen pixel,
+   no MSAA, cheaper shadow filtering, a smaller shadow map and fewer lights.
+   Probe the GPU first, because antialias has to be chosen when the renderer is
+   constructed. ?q=low|high forces a tier for testing. */
+const GPU = (()=>{ try{
+    const cv=document.createElement('canvas');
+    const g=cv.getContext('webgl2')||cv.getContext('webgl');
+    if(!g) return '';
+    const d=g.getExtension('WEBGL_debug_renderer_info');
+    const n=d?String(g.getParameter(d.UNMASKED_RENDERER_WEBGL)):'';
+    const lc=g.getExtension('WEBGL_lose_context'); if(lc) lc.loseContext();
+    return n;
+  }catch(e){ return ''; } })();
+const _forceQ = new URLSearchParams(location.search).get('q');
+const WEAK = _forceQ ? _forceQ==='low' : /intel|swiftshader|software|llvmpipe|mali|adreno|powervr|videocore/i.test(GPU);
+const PIX_CAP = WEAK ? 1.0 : 1.25;
+
+const renderer = new THREE.WebGLRenderer({canvas, antialias:!WEAK, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,PIX_CAP));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.32;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = WEAK ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+window.__quality={gpu:GPU, weak:WEAK, pixelRatio:renderer.getPixelRatio(), shadowType:WEAK?'PCF':'PCFSoft', aa:!WEAK};
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x141c30, 0.016);
@@ -300,7 +320,7 @@ function fitCamera(){
 fitCamera();
 addEventListener('resize', ()=>{
   fitCamera();
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));
+  renderer.setPixelRatio(Math.min(devicePixelRatio,PIX_CAP));
   renderer.setSize(innerWidth, innerHeight);
 });
 
@@ -310,14 +330,18 @@ scene.add(hemi);
 const moon = new THREE.DirectionalLight(0xd6e4ff, 3.4);
 moon.position.set(-38, 46, -26);
 moon.castShadow = true;
-moon.shadow.mapSize.set(1024,1024);
+moon.shadow.mapSize.set(WEAK?512:1024, WEAK?512:1024);
 const sc = moon.shadow.camera;
 sc.near=1; sc.far=110; sc.left=-32; sc.right=32; sc.top=32; sc.bottom=-32;
 moon.shadow.bias=-0.0008; moon.shadow.normalBias=0.035;
 scene.add(moon);
-const fill = new THREE.DirectionalLight(0x7f9ad8, 0.85);
-fill.position.set(30, 18, 40);
-scene.add(fill);
+/* the fill light is a second full per-fragment light pass; on weak GPUs the
+   hemisphere light already carries the cool sky bounce, so skip it there */
+if(!WEAK){
+  const fill = new THREE.DirectionalLight(0x7f9ad8, 0.85);
+  fill.position.set(30, 18, 40);
+  scene.add(fill);
+}
 
 /* subtle environment so metal and stone are not flat */
 (function env(){
@@ -654,7 +678,8 @@ function plane(w,h,mat,x,y,z,rx=0,ry=0,parent=world){
     const fire=new THREE.Sprite(new THREE.SpriteMaterial({map:T.glow, color:0xff9b3c, transparent:true,
       blending:THREE.AdditiveBlending, depthWrite:false}));
     fire.position.set(bx,1.72,bz); fire.scale.set(2.4,2.4,1); world.add(fire);
-    const pl=new THREE.PointLight(0xff8a3a, 16, 20, 2); pl.position.set(bx,1.8,bz); world.add(pl);
+    const pl=new THREE.PointLight(0xff8a3a, 16, 20, 2); pl.position.set(bx,1.8,bz);
+    if(!WEAK || i%2===0) world.add(pl);
     updaters.push((dt,t)=>{ fire.scale.setScalar(2.1+Math.sin(t*6+i*2)*0.3); pl.intensity=14+Math.sin(t*9+i)*3; });
     colliders.push({x:bx,z:bz,r:0.55});
   }
@@ -933,7 +958,10 @@ function house(x,z,w,d,h,ry,opts={}){
   R.forEach(([x,z,w,d,h,ry,o])=>house(x,z,w,d,h,ry,o));
   // perimeter wall + towers
   const wallH=7.5, L=150;
-  [[0,-78,160,1,0],[0,78,160,1,0],[-78,0,1,160,Math.PI/2],[78,0,1,160,Math.PI/2]].forEach(([x,z,w,d,ry])=>{
+  // NOTE: w/d are already oriented per side, so ry stays 0. Rotating the side
+  // walls by 90 degrees turned them into one long wall across the middle of the
+  // city, straight through the ritual circle.
+  [[0,-78,160,1,0],[0,78,160,1,0],[-78,0,1,160,0],[78,0,1,160,0]].forEach(([x,z,w,d,ry])=>{
     box(w*1.0,wallH,d*1.0,M.wall,x,wallH/2,z,ry);
     box(w*1.02,0.5,d*1.4,M.stoneDark,x,wallH,z,ry);
     colliders.push({type:'box', x, z, hw:w/2, hd:d/2, ry});
@@ -2941,6 +2969,49 @@ function runDev(k){
       document.title='HTEST '+JSON.stringify(res);
     }, 400);
     return; }
+  if(k==='rtest'){ startGame();
+    setTimeout(()=>{
+      const A=player, res={};
+      const kd=c=>window.dispatchEvent(new KeyboardEvent('keydown',{code:c}));
+      const ku=c=>window.dispatchEvent(new KeyboardEvent('keyup',{code:c}));
+      const aim=(tx,tz)=>{ const y=Math.atan2(-(tx-A.pos.x),-(tz-A.pos.z)); A.yaw=y; camState.yaw=y; };
+      const walkTo=(tx,tz,secs,sprint)=>{ kd('KeyW'); if(sprint) kd('ShiftLeft');
+        let got=-1;
+        for(let i=0;i<secs*60;i++){ aim(tx,tz); step(1/60);
+          if(got<0 && Math.hypot(A.pos.x-tx,A.pos.z-tz)<CIRCLE.radius*0.5) got=i; }
+        ku('KeyW'); if(sprint) ku('ShiftLeft'); return got; };
+      // 1. spawn -> ritual circle with real input
+      A.pos.set(0,0,17); A.yaw=Math.PI;
+      res.framesToCircle=walkTo(0,0,8,false);
+      res.distAfter=+Math.hypot(A.pos.x,A.pos.z).toFixed(2);
+      // 2. approach from 4 sides, longer allowance so a stone can be slid around
+      res.fromSides=[[0,20],[20,0],[0,-20],[-20,0]].map(([dx,dz])=>{
+        A.pos.set(dx,0,dz); A.yaw=0; return walkTo(0,0,10,false)>=0; });
+      // 3. nothing may stand between the city and the circle: closest collider edge
+      let worst=1e9, which=null;
+      for(const c of colliders){
+        let d;
+        if(c.type==='box'){
+          const cos=Math.cos(c.ry||0), sin=Math.sin(c.ry||0);
+          const rx=(-c.x)*cos+(-c.z)*sin, rz=-(-c.x)*sin+(-c.z)*cos;
+          const ox=Math.max(0,Math.abs(rx)-c.hw), oz=Math.max(0,Math.abs(rz)-c.hd);
+          d=Math.hypot(ox,oz);
+        } else d=Math.max(0,Math.hypot(c.x,c.z)-(c.r||0));
+        if(d<worst){ worst=d; which=c; }
+      }
+      res.nearestColliderToCircle=+worst.toFixed(2);
+      res.nearestCollider=which;
+      // 4. outer boundary holds on every side, at sprint speed
+      const b=[]; A.pos.set(0,0,40); A.yaw=Math.atan2(0,-1);
+      walkTo(0,200,10,true); b.push(+A.pos.z.toFixed(1));
+      A.pos.set(0,0,-40); A.yaw=Math.atan2(0,1); walkTo(0,-200,10,true); b.push(+A.pos.z.toFixed(1));
+      A.pos.set(40,0,0); A.yaw=Math.atan2(1,0); walkTo(200,0,10,true); b.push(+A.pos.x.toFixed(1));
+      A.pos.set(-40,0,0); A.yaw=Math.atan2(-1,0); walkTo(-200,0,10,true); b.push(+A.pos.x.toFixed(1));
+      res.boundary=b;
+      res.quality=window.__quality;
+      document.title='RTEST '+JSON.stringify(res);
+    }, 400);
+    return; }
   if(k==='dtest'){ startGame();
     setTimeout(()=>{
       const A=player, res={};
@@ -3052,6 +3123,12 @@ if(qs.has('selftest')){
   }, 1200);
 }
 const dev=qs.get('dev');
+window.__bench=(n)=>{ n=n||60; const gl=renderer.getContext(); const px=new Uint8Array(4); const t0=performance.now();
+  for(let i=0;i<n;i++){ step(1/60); renderer.render(scene,camera);
+    gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); }
+  const ms=(performance.now()-t0)/n;
+  return {ms:+ms.toFixed(2), fps:+(1000/ms).toFixed(1), calls:renderer.info.render.calls,
+          tris:renderer.info.render.triangles, quality:window.__quality}; };
 window.__sim=(sec)=>{ const n=Math.round(sec*60); for(let i=0;i<n;i++) step(1/60); renderer.render(scene,camera); diag(0,renderer.info.render); };
 if(dev) setTimeout(()=>{ try{ runDev(dev); if(qs.get('t')) window.__sim(parseFloat(qs.get('t'))); }catch(e){ document.getElementById('err').style.display='block'; document.getElementById('err').textContent+='dev: '+e.message+'\n'; } }, 400);
 
