@@ -1931,41 +1931,38 @@ function moveWithCollision(a, dx, dz){
 function updatePlayer(dt,t){
   if(!player) return;
   const a=player;
-  // gather input. arrow keys steer the character (turn left/right, walk forward/back);
-  // WASD and the touch stick stay camera-relative.
-  const arrows = !!(keys['ArrowLeft']||keys['ArrowRight']||keys['ArrowUp']||keys['ArrowDown']);
+  // movement and steering are independent: arrows turn the body (and the camera follows),
+  // WASD/stick move relative to the camera, up/down walk along the body's facing.
   const busy = (a.state==='ult'||a.state==='hurt'||a.state==='dash'||a.state==='dead');
   const swing = (a.state==='atk') ? 0.6 : 1;
   const spd = (keys['ShiftLeft']||keys['ShiftRight']) ? a.speed*1.65 : a.speed;
-  let dir=new THREE.Vector3(), mag=0;
 
-  if(arrows){
-    if(keys['ArrowLeft']) a.yaw += 2.3*dt;
-    if(keys['ArrowRight']) a.yaw -= 2.3*dt;
-    const f = (keys['ArrowUp']?1:0) - (keys['ArrowDown']?1:0);
-    dir.set(-Math.sin(a.yaw),0,-Math.cos(a.yaw));
-    if(f<0) dir.multiplyScalar(-1);
-    mag = Math.abs(f);
-    camState.yaw = angleLerp(camState.yaw, a.yaw, 1-Math.exp(-5*dt));
-  } else {
-    let ix=0, iz=0;
-    if(keys['KeyW']) iz-=1;
-    if(keys['KeyS']) iz+=1;
-    if(keys['KeyA']) ix-=1;
-    if(keys['KeyD']) ix+=1;
-    if(Math.abs(input.joyX)>0.12||Math.abs(input.joyY)>0.12){ ix+=input.joyX; iz+=input.joyY; }
-    const len=Math.hypot(ix,iz);
-    if(len>1){ ix/=len; iz/=len; }
+  let steering=false;
+  if(keys['ArrowLeft']){ a.yaw += 2.3*dt; steering=true; }
+  if(keys['ArrowRight']){ a.yaw -= 2.3*dt; steering=true; }
+  if(steering) camState.yaw = angleLerp(camState.yaw, a.yaw, 1-Math.exp(-6*dt));
+
+  const dir=new THREE.Vector3();
+  const f=(keys['ArrowUp']?1:0)-(keys['ArrowDown']?1:0);
+  if(f) dir.addScaledVector(new THREE.Vector3(-Math.sin(a.yaw),0,-Math.cos(a.yaw)), f);
+  let ix=0, iz=0;
+  if(keys['KeyW']) iz-=1;
+  if(keys['KeyS']) iz+=1;
+  if(keys['KeyA']) ix-=1;
+  if(keys['KeyD']) ix+=1;
+  if(Math.abs(input.joyX)>0.12||Math.abs(input.joyY)>0.12){ ix+=input.joyX; iz+=input.joyY; }
+  const len=Math.hypot(ix,iz);
+  if(len>1){ ix/=len; iz/=len; }
+  if(ix||iz){
     const fwd=new THREE.Vector3(-Math.sin(camState.yaw),0,-Math.cos(camState.yaw));
     const right=new THREE.Vector3(Math.cos(camState.yaw),0,-Math.sin(camState.yaw));
     dir.addScaledVector(fwd,-iz).addScaledVector(right,ix);
-    mag=Math.min(1, dir.length());
-    if(mag>0.001){
-      dir.normalize();
-      a.yaw=angleLerp(a.yaw, Math.atan2(-dir.x,-dir.z), 1-Math.exp(-14*dt));
-    }
   }
-
+  let mag=Math.min(1, dir.length());
+  if(mag>0.001){
+    dir.normalize();
+    if(!steering) a.yaw=angleLerp(a.yaw, Math.atan2(-dir.x,-dir.z), 1-Math.exp(-14*dt));
+  } else mag=0;
   const move = busy ? 0 : spd*mag*swing;
   a.groundSpeed = move;
   if(move>0.05){
@@ -2718,32 +2715,29 @@ function toggleBattleMode(){
 function controlHero(dt,t){
   const a=heroActor;
   a.atkCd=Math.max(0,(a.atkCd||0)-dt);
-  const arrows = !!(keys['ArrowLeft']||keys['ArrowRight']||keys['ArrowUp']||keys['ArrowDown']);
   const busy=(a.state==='ult'||a.state==='hurt'||a.state==='dash');
   const swing=(a.state==='atk')?0.6:1;
-  const dir=new THREE.Vector3(); let mag=0;
-  if(arrows){
-    if(keys['ArrowLeft']) a.yaw += 2.3*dt;
-    if(keys['ArrowRight']) a.yaw -= 2.3*dt;
-    const f=(keys['ArrowUp']?1:0)-(keys['ArrowDown']?1:0);
-    dir.set(-Math.sin(a.yaw),0,-Math.cos(a.yaw));
-    if(f<0) dir.multiplyScalar(-1);
-    mag=Math.abs(f);
-    camState.yaw=angleLerp(camState.yaw, a.yaw, 1-Math.exp(-5*dt));
-  } else {
-    let ix=0, iz=0;
-    if(keys['KeyW']) iz-=1;
-    if(keys['KeyS']) iz+=1;
-    if(keys['KeyA']) ix-=1;
-    if(keys['KeyD']) ix+=1;
-    if(Math.abs(input.joyX)>0.12||Math.abs(input.joyY)>0.12){ ix+=input.joyX; iz+=input.joyY; }
-    const len=Math.hypot(ix,iz); if(len>1){ ix/=len; iz/=len; }
+  let steering=false;
+  if(keys['ArrowLeft']){ a.yaw += 2.3*dt; steering=true; }
+  if(keys['ArrowRight']){ a.yaw -= 2.3*dt; steering=true; }
+  if(steering) camState.yaw = angleLerp(camState.yaw, a.yaw, 1-Math.exp(-6*dt));
+  const dir=new THREE.Vector3();
+  const f=(keys['ArrowUp']?1:0)-(keys['ArrowDown']?1:0);
+  if(f) dir.addScaledVector(new THREE.Vector3(-Math.sin(a.yaw),0,-Math.cos(a.yaw)), f);
+  let ix=0, iz=0;
+  if(keys['KeyW']) iz-=1;
+  if(keys['KeyS']) iz+=1;
+  if(keys['KeyA']) ix-=1;
+  if(keys['KeyD']) ix+=1;
+  if(Math.abs(input.joyX)>0.12||Math.abs(input.joyY)>0.12){ ix+=input.joyX; iz+=input.joyY; }
+  const len=Math.hypot(ix,iz); if(len>1){ ix/=len; iz/=len; }
+  if(ix||iz){
     const fwd=new THREE.Vector3(-Math.sin(camState.yaw),0,-Math.cos(camState.yaw));
     const right=new THREE.Vector3(Math.cos(camState.yaw),0,-Math.sin(camState.yaw));
     dir.addScaledVector(fwd,-iz).addScaledVector(right,ix);
-    mag=Math.min(1,dir.length());
-    if(mag>0.001){ dir.normalize(); a.yaw=angleLerp(a.yaw, Math.atan2(-dir.x,-dir.z), 1-Math.exp(-14*dt)); }
   }
+  let mag=Math.min(1,dir.length());
+  if(mag>0.001){ dir.normalize(); if(!steering) a.yaw=angleLerp(a.yaw, Math.atan2(-dir.x,-dir.z), 1-Math.exp(-14*dt)); } else mag=0;
   if(!busy && mag>0.05){
     const spd=a.speed*swing;
     moveWithCollision(a, dir.x*spd*mag*dt, dir.z*spd*mag*dt);
@@ -2762,11 +2756,7 @@ function controlHero(dt,t){
    8. boot, loop, hud
    ============================================================ */
 let perfAcc=0, perfFrames=0, perfMs=0;
-let quality=1.0, slowTicks=0, fastTicks=0;
-function applyQuality(){
-  renderer.setPixelRatio(Math.max(0.65, Math.min(devicePixelRatio,1.25)*quality));
-  renderer.setSize(innerWidth, innerHeight);
-}
+
 window.__perf={fps:0, frameMs:0, calls:0, tris:0};
 window.__game=GAME;
 
@@ -2874,9 +2864,6 @@ function loop(){
     const info=renderer.info.render;
     window.__perf={fps:+fps.toFixed(1), frameMs:+(1000/fps).toFixed(2), calls:info.calls, tris:info.triangles};
     diag(fps,info);
-    if(fps<42){ slowTicks++; fastTicks=0; } else if(fps>57){ fastTicks++; slowTicks=0; }
-    if(slowTicks>=3 && quality>0.66){ quality-=0.12; slowTicks=0; applyQuality(); }
-    if(fastTicks>=6 && quality<1.0){ quality=Math.min(1,quality+0.08); fastTicks=0; applyQuality(); }
     const el=$('perf');
     if(!el.classList.contains('hide')) el.textContent=`${fps.toFixed(0)} fps · ${(1000/fps).toFixed(1)} ms\ncalls ${info.calls} · tris ${(info.triangles/1000).toFixed(0)}k`;
     perfAcc=0; perfFrames=0;
@@ -2897,6 +2884,28 @@ function runDev(k){
     window.__pose=['saber','gilgamesh','alexander'].map((id,i)=>{
       const h=createHeroActor(id); h.pos.set((i-1)*1.35,0,10); h.yaw=Math.PI; return h; });
     GAME.mode='pose'; camera.position.set(0,1.45,6.1); camera.lookAt(0,1.0,10);
+    return; }
+  if(k==='dtest'){ startGame();
+    setTimeout(()=>{
+      const A=player, res={};
+      const kd=c=>window.dispatchEvent(new KeyboardEvent('keydown',{code:c}));
+      const ku=c=>window.dispatchEvent(new KeyboardEvent('keyup',{code:c}));
+      const run=(n)=>{ const p=A.pos.clone(); for(let i=0;i<n;i++) step(1/60); return +A.pos.distanceTo(p).toFixed(2); };
+      kd('KeyW');
+      res.walk=run(30);
+      const y0=A.yaw;
+      kd('ArrowLeft');
+      res.walkWhileTurning=run(30);
+      res.turned=+(A.yaw-y0).toFixed(2);
+      res.walkWhileTurning2=run(30);
+      ku('ArrowLeft');
+      res.walkAfterTurn=run(30);
+      ku('KeyW');
+      const p0=A.pos.clone(); kd('ArrowRight'); for(let i=0;i<30;i++) step(1/60); ku('ArrowRight');
+      res.turnInPlaceMoved=+A.pos.distanceTo(p0).toFixed(2);
+      res.state=A.state;
+      document.title='DTEST '+JSON.stringify(res);
+    }, 400);
     return; }
   if(k==='ctest'){ startGame();
     setTimeout(()=>{
