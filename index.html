@@ -17,13 +17,13 @@
   .hide{display:none !important}
 
   /* ---------- boot ---------- */
-  #boot{display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,rgba(20,26,44,.80),rgba(4,5,10,.93) 72%);z-index:50}
+  #boot{display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,rgba(20,26,44,.80),rgba(4,5,10,.93) 72%);z-index:50;pointer-events:auto}
   #boot .b{text-align:center}
   #boot h1{margin:0;font-size:clamp(34px,8vw,72px);font-weight:800;
     background:linear-gradient(180deg,#fff7e0,#e6c169 58%,#8a6a24);-webkit-background-clip:text;background-clip:text;color:transparent;
     filter:drop-shadow(0 8px 30px rgba(230,193,105,.4))}
   #boot p{margin:10px 0 22px;color:#a89b80;font-size:14px;letter-spacing:.05em}
-  #boot button{padding:13px 44px;border-radius:40px;font-family:inherit;font-weight:800;font-size:17px;cursor:pointer;
+  #boot button{pointer-events:auto;padding:13px 44px;border-radius:40px;font-family:inherit;font-weight:800;font-size:17px;cursor:pointer;
     border:1px solid rgba(230,193,105,.75);color:#1a1408;
     background:linear-gradient(180deg,#f0d089,#a5802f);box-shadow:0 14px 40px rgba(230,193,105,.3)}
   #boot .keys{margin-top:18px;font-size:12px;color:#7d7768;line-height:1.7}
@@ -240,9 +240,22 @@
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
+<script>
+  window.__booted=false;
+  setTimeout(function(){
+    if(!window.__booted){
+      var d=document.getElementById('err');
+      if(d){ d.style.display='block';
+        d.textContent='الصفحة محمّلتش صح. جرّب تعمل refresh، ولو نفس الحكاية قوللي.\n';
+      }
+      var b=document.getElementById('startBtn');
+      if(b){ b.textContent='محتاج refresh'; }
+    }
+  }, 9000);
+</script>
 <script type="importmap">
 {"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three":"./three.module.js",
   "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 }}
 </script>
@@ -2652,6 +2665,15 @@ window.__perf={fps:0, frameMs:0, calls:0, tris:0};
 window.__game=GAME;
 
 function startGame(){
+  try{ startGameInner(); }catch(e){
+    const d=document.getElementById('err');
+    if(d){ d.style.display='block'; d.textContent='خطأ في بدء اللعبة: '+(e&&e.message)+'\n'+((e&&e.stack)||'').split('\n').slice(0,4).join('\n'); }
+    const b=document.getElementById('startBtn');
+    if(b){ b.textContent='حصل خطأ — جرّب refresh'; }
+    console.error(e);
+  }
+}
+function startGameInner(){
   Sfx.resume();
   show($('boot'),false);
   show($('hud'),true);
@@ -2667,6 +2689,8 @@ function startGame(){
 }
 
 $('startBtn').onclick=startGame;
+$('boot').addEventListener('pointerdown', e=>{ if(e.target.id==='boot'||e.target.closest('#boot')) startGame(); });
+addEventListener('keydown', e=>{ if(GAME.mode==='boot' && (e.code==='Enter'||e.code==='Space')){ e.preventDefault(); startGame(); } });
 $('jBtn').onclick=()=>{ if(GAME.mode!=='journal') toggleJournal(); };
 $('jclose').onclick=()=>{ show($('journal'),false); GAME.mode='explore'; };
 $('mBtn').onclick=()=>{ const on=Sfx.toggle(); $('mBtn').innerHTML='الصوت <b>'+(on?'شغال':'مقفول')+'</b>'; };
@@ -2772,6 +2796,7 @@ window.__sim=(sec)=>{ const n=Math.round(sec*60); for(let i=0;i<n;i++) step(1/60
 if(dev) setTimeout(()=>{ try{ runDev(dev); if(qs.get('t')) window.__sim(parseFloat(qs.get('t'))); }catch(e){ document.getElementById('err').style.display='block'; document.getElementById('err').textContent+='dev: '+e.message+'\n'; } }, 400);
 
 // expose a few handles for automated checks
+window.__booted=true;
 window.__api={ startGame, chooseBattleMode, GAME, HEROES, get player(){return player;}, get hero(){return heroActor;},
   get battle(){return BATTLE;}, get rivals(){return rivals;} };
 </script>
