@@ -348,7 +348,15 @@ addEventListener('keydown', e=>{
 });
 addEventListener('keyup', e=>{ keys[e.code]=false; });
 addEventListener('blur', ()=>{ for(const k in keys) keys[k]=false; });
-canvas.addEventListener('mousedown', e=>{ if(e.button===0){ input.atk=true; clickAdvance(); } });
+// a click attacks; a drag only turns the camera (so looking around never swings the sword)
+let downPt=null;
+canvas.addEventListener('mousedown', e=>{ if(e.button===0){ downPt={x:e.clientX,y:e.clientY}; clickAdvance(); } });
+canvas.addEventListener('mouseup', e=>{
+  if(e.button!==0 || !downPt) return;
+  const moved=Math.hypot(e.clientX-downPt.x, e.clientY-downPt.y);
+  downPt=null;
+  if(moved<7) input.atk=true;
+});
 canvas.addEventListener('contextmenu', e=>e.preventDefault());
 addEventListener('mousemove', e=>{ input.mx += (e.movementX||0); });
 
@@ -1926,7 +1934,8 @@ function updatePlayer(dt,t){
   // gather input. arrow keys steer the character (turn left/right, walk forward/back);
   // WASD and the touch stick stay camera-relative.
   const arrows = !!(keys['ArrowLeft']||keys['ArrowRight']||keys['ArrowUp']||keys['ArrowDown']);
-  const busy = (a.state==='atk'||a.state==='ult'||a.state==='hurt'||a.state==='dash'||a.state==='dead');
+  const busy = (a.state==='ult'||a.state==='hurt'||a.state==='dash'||a.state==='dead');
+  const swing = (a.state==='atk') ? 0.6 : 1;
   const spd = (keys['ShiftLeft']||keys['ShiftRight']) ? a.speed*1.65 : a.speed;
   let dir=new THREE.Vector3(), mag=0;
 
@@ -1957,7 +1966,7 @@ function updatePlayer(dt,t){
     }
   }
 
-  const move = busy ? 0 : spd*mag;
+  const move = busy ? 0 : spd*mag*swing;
   a.groundSpeed = move;
   if(move>0.05){
     moveWithCollision(a, dir.x*move*dt, dir.z*move*dt);
@@ -2710,7 +2719,8 @@ function controlHero(dt,t){
   const a=heroActor;
   a.atkCd=Math.max(0,(a.atkCd||0)-dt);
   const arrows = !!(keys['ArrowLeft']||keys['ArrowRight']||keys['ArrowUp']||keys['ArrowDown']);
-  const busy=(a.state==='atk'||a.state==='ult'||a.state==='hurt'||a.state==='dash');
+  const busy=(a.state==='ult'||a.state==='hurt'||a.state==='dash');
+  const swing=(a.state==='atk')?0.6:1;
   const dir=new THREE.Vector3(); let mag=0;
   if(arrows){
     if(keys['ArrowLeft']) a.yaw += 2.3*dt;
@@ -2735,7 +2745,7 @@ function controlHero(dt,t){
     if(mag>0.001){ dir.normalize(); a.yaw=angleLerp(a.yaw, Math.atan2(-dir.x,-dir.z), 1-Math.exp(-14*dt)); }
   }
   if(!busy && mag>0.05){
-    const spd=a.speed;
+    const spd=a.speed*swing;
     moveWithCollision(a, dir.x*spd*mag*dt, dir.z*spd*mag*dt);
     a.groundSpeed=spd; a.runPhase+=dt*(6+spd*0.5); setState(a,'run');
   } else if(!busy){ a.groundSpeed=0; setState(a,'idle'); }
@@ -2887,6 +2897,28 @@ function runDev(k){
     window.__pose=['saber','gilgamesh','alexander'].map((id,i)=>{
       const h=createHeroActor(id); h.pos.set((i-1)*1.35,0,10); h.yaw=Math.PI; return h; });
     GAME.mode='pose'; camera.position.set(0,1.45,6.1); camera.lookAt(0,1.0,10);
+    return; }
+  if(k==='ctest'){ startGame();
+    setTimeout(()=>{
+      const A=player, res={};
+      const kd=c=>window.dispatchEvent(new KeyboardEvent('keydown',{code:c}));
+      const ku=c=>window.dispatchEvent(new KeyboardEvent('keyup',{code:c}));
+      const run=(frames, mouse)=>{ const p=A.pos.clone(); for(let i=0;i<frames;i++){ if(mouse) input.mx+=35; step(1/60); } return +A.pos.distanceTo(p).toFixed(2); };
+      kd('KeyW');
+      res.plainMove=run(30,false);
+      res.moveWhileMouse=run(30,true);
+      res.moveWhileMouse2=run(30,true);
+      // a drag (mousedown+move+up) must not attack or stop the walk
+      const cv=document.getElementById('c');
+      cv.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,clientX:100,clientY:100}));
+      cv.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:160,clientY:130}));
+      cv.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,button:0,clientX:160,clientY:130}));
+      res.afterDragMove=run(30,true);
+      res.state=A.state;
+      ku('KeyW');
+      res.calls=renderer.info.render.calls;
+      document.title='CTEST '+JSON.stringify(res);
+    }, 400);
     return; }
   if(k==='atest'){ startGame();
     setTimeout(()=>{
