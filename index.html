@@ -239,7 +239,7 @@
     <div class="tb" id="tbAtk">⚔</div>
   </div>
 </div>
-<div id="stamp">build 261216-2331</div>
+<div id="stamp">build 261216-2333</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -1092,7 +1092,10 @@ function house(x,z,w,d,h,ry,opts={}){
     if(!o.isMesh || Array.isArray(o.material) || o.userData.dynamic) return;
     if(isDynamic(o)) return;
     if(!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
-    const key=o.material.uuid+'|'+(o.castShadow?1:0)+(o.receiveShadow?1:0);
+    // split into spatial chunks as well as by material: one mesh for the whole
+    // city defeats per-object frustum culling, so the city is merged per 48 m cell
+    const cx=Math.floor(o.matrixWorld.elements[12]/48), cz=Math.floor(o.matrixWorld.elements[14]/48);
+    const key=o.material.uuid+'|'+(o.castShadow?1:0)+(o.receiveShadow?1:0)+'|'+cx+','+cz;
     let b=buckets.get(key);
     if(!b){ b={mat:o.material, cast:o.castShadow, recv:o.receiveShadow, geos:[]}; buckets.set(key,b); }
     let g;
