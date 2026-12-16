@@ -111,15 +111,22 @@
   #centerMsg.show{opacity:1;transform:scale(1)}
   #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .5s}
 
+  /* landscape gate for phones */
+  #rotate{position:fixed;inset:0;z-index:60;display:grid;place-items:center;text-align:center;
+    background:radial-gradient(circle at 50% 40%,#12141f,#05060c);color:#f0e6d2;font-weight:700;font-size:20px;line-height:1.7}
+  #rotate span{font-weight:400;font-size:14px;opacity:.75}
+  #rotate button{margin-top:18px;padding:12px 26px;border-radius:14px;border:1px solid rgba(230,193,105,.5);
+    background:rgba(230,193,105,.16);color:#f6e9c8;font:inherit;font-size:15px}
+
   /* touch */
   #touch{position:fixed;inset:0;pointer-events:none}
-  #joy{position:absolute;right:20px;bottom:120px;width:118px;height:118px;border-radius:50%;
+  #joy{position:absolute;left:20px;bottom:120px;width:118px;height:118px;border-radius:50%;
     border:1px solid rgba(230,193,105,.3);background:radial-gradient(circle,rgba(20,24,38,.6),rgba(8,10,18,.45));
     pointer-events:auto;touch-action:none}
   #joyKnob{position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;
     background:radial-gradient(circle at 40% 35%,rgba(230,193,105,.9),rgba(140,100,30,.7));
     box-shadow:0 0 18px rgba(230,193,105,.4)}
-  #tbtns{position:absolute;left:18px;bottom:120px;display:flex;gap:12px;align-items:flex-end;pointer-events:auto}
+  #tbtns{position:absolute;right:18px;bottom:120px;display:flex;gap:12px;align-items:flex-end;pointer-events:auto}
   .tb{width:66px;height:66px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;
     border:1px solid rgba(230,193,105,.45);background:radial-gradient(circle at 50% 40%,rgba(40,44,64,.9),rgba(10,12,20,.92));
     color:#f0e6d2;touch-action:none}
@@ -239,7 +246,11 @@
     <div class="tb" id="tbAtk">⚔</div>
   </div>
 </div>
-<div id="stamp">build 261216-2333</div>
+<div id="rotate" class="hide">
+  <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
+  <button id="rotateBtn">تمام</button>
+</div>
+<div id="stamp">build 261216-2336</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -411,6 +422,25 @@ canvas.addEventListener('mouseup', e=>{
 canvas.addEventListener('contextmenu', e=>e.preventDefault());
 addEventListener('mousemove', e=>{ input.mx += (e.movementX||0); });
 
+/* phones: play in landscape. Ask for fullscreen + orientation lock where the
+   browser allows it, and otherwise show a clear rotate gate. */
+if(isTouch){
+  const gate=document.getElementById('rotate');
+  const wantsLandscape=()=> innerHeight>innerWidth*1.05;
+  const syncGate=()=>{ if(gate) gate.classList.toggle('hide', !wantsLandscape()); };
+  const goLandscape=()=>{
+    const el=document.documentElement;
+    const fs=(el.requestFullscreen||el.webkitRequestFullscreen);
+    if(fs) try{ fs.call(el); }catch(e){}
+    try{ if(screen.orientation&&screen.orientation.lock) screen.orientation.lock('landscape').catch(()=>{}); }catch(e){}
+    syncGate();
+  };
+  const rb=document.getElementById('rotateBtn');
+  if(rb) rb.addEventListener('click', goLandscape);
+  addEventListener('orientationchange', ()=>setTimeout(syncGate,250));
+  addEventListener('resize', syncGate);
+  syncGate();
+}
 if(isTouch){
   const joy=document.getElementById('joy'), knob=document.getElementById('joyKnob');
   let jid=null;
@@ -1084,6 +1114,7 @@ function house(x,z,w,d,h,ry,opts={}){
 
 
 /* ---- perf: merge the static world into one mesh per material ---- */
+const MERGE_CELL = +(new URLSearchParams(location.search).get('cell')||72);
 (function mergeStaticWorld(){
   const isDynamic=(o)=>{ let p=o; while(p && p!==world){ if(p.userData.dynamic) return true; p=p.parent; } return false; };
   world.updateMatrixWorld(true);
@@ -1094,7 +1125,7 @@ function house(x,z,w,d,h,ry,opts={}){
     if(!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
     // split into spatial chunks as well as by material: one mesh for the whole
     // city defeats per-object frustum culling, so the city is merged per 48 m cell
-    const cx=Math.floor(o.matrixWorld.elements[12]/48), cz=Math.floor(o.matrixWorld.elements[14]/48);
+    const cx=Math.floor(o.matrixWorld.elements[12]/MERGE_CELL), cz=Math.floor(o.matrixWorld.elements[14]/MERGE_CELL);
     const key=o.material.uuid+'|'+(o.castShadow?1:0)+(o.receiveShadow?1:0)+'|'+cx+','+cz;
     let b=buckets.get(key);
     if(!b){ b={mat:o.material, cast:o.castShadow, recv:o.receiveShadow, geos:[]}; buckets.set(key,b); }
@@ -2169,6 +2200,37 @@ function updatePlayer(dt,t){
   );
   // keep camera above ground
   desired.y=Math.max(desired.y, 0.9);
+  // nothing solid may sit between the camera and the character: pull the camera in
+  {
+    const dirV=new THREE.Vector3().subVectors(desired, camState.target);
+    const full=dirV.length();
+    if(full>0.5){
+      dirV.divideScalar(full);
+      let hitT=full;
+      const steps=14, R=0.5;
+      for(let i=1;i<=steps;i++){
+        const t=full*i/steps;
+        const px=camState.target.x+dirV.x*t, pz=camState.target.z+dirV.z*t, py=camState.target.y+dirV.y*t;
+        let blocked=false;
+        for(const c of colliders){
+          if(c.type==='box'){
+            const cos=Math.cos(c.ry||0), sin=Math.sin(c.ry||0);
+            const lx=px-c.x, lz=pz-c.z;
+            const rx=lx*cos+lz*sin, rz=-lx*sin+lz*cos;
+            if(Math.abs(rx)<c.hw+R && Math.abs(rz)<c.hd+R && py<7.0){ blocked=true; break; }
+          } else if(py<3.4){
+            const d=Math.hypot(px-c.x, pz-c.z);
+            if(d<(c.r||0)+R){ blocked=true; break; }
+          }
+        }
+        if(blocked){ hitT=Math.max(1.2, t-0.6); break; }
+      }
+      if(hitT<full){
+        desired.copy(camState.target).addScaledVector(dirV, hitT);
+        desired.y=Math.max(desired.y, 0.9);
+      }
+    }
+  }
   camera.position.lerp(desired, 1-Math.exp(-11*dt));
   if(camState.shake>0){
     camera.position.x += (Math.random()-0.5)*camState.shake;
