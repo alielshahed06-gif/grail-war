@@ -2791,6 +2791,16 @@ function runDev(k){
     return; }
 }
 const qs=new URLSearchParams(location.search);
+if(qs.has('selftest')){
+  setTimeout(()=>{
+    const b=document.getElementById('startBtn');
+    const boot=document.getElementById('boot');
+    const r=b.getBoundingClientRect();
+    const top=document.elementFromPoint(r.left+r.width/2, r.top+r.height/2);
+    const hit=(top===b||b.contains(top));
+    document.title=`SELFTEST vw=${innerWidth} vh=${innerHeight} hit=${hit} top=${top?top.tagName+'#'+top.id:'none'} pe=${getComputedStyle(boot).pointerEvents} btnPE=${getComputedStyle(b).pointerEvents} booted=${!!window.__booted} rect=${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
+  }, 1200);
+}
 const dev=qs.get('dev');
 window.__sim=(sec)=>{ const n=Math.round(sec*60); for(let i=0;i<n;i++) step(1/60); renderer.render(scene,camera); diag(0,renderer.info.render); };
 if(dev) setTimeout(()=>{ try{ runDev(dev); if(qs.get('t')) window.__sim(parseFloat(qs.get('t'))); }catch(e){ document.getElementById('err').style.display='block'; document.getElementById('err').textContent+='dev: '+e.message+'\n'; } }, 400);
