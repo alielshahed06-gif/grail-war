@@ -239,7 +239,7 @@
     <div class="tb" id="tbAtk">⚔</div>
   </div>
 </div>
-<div id="stamp">build 261216-2324</div>
+<div id="stamp">build 261216-2328</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -641,22 +641,21 @@ function plane(w,h,mat,x,y,z,rx=0,ry=0,parent=world){
   const g=new THREE.SphereGeometry(300,32,20);
   const mat=new THREE.ShaderMaterial({
     side:THREE.BackSide, depthWrite:false,
-    uniforms:{},
+    uniforms:{ uTop:{value:new THREE.Color(0x050810)}, uMid:{value:new THREE.Color(0x131a30)}, uHor:{value:new THREE.Color(0x30304d)}, uGlow:{value:0.42} },
     vertexShader:`varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
     fragmentShader:`varying vec3 vP;
+      uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHor; uniform float uGlow;
       void main(){
         float h=normalize(vP).y;
-        vec3 top=vec3(0.020,0.030,0.075);
-        vec3 mid=vec3(0.075,0.105,0.20);
-        vec3 hor=vec3(0.19,0.19,0.30);
-        vec3 c=mix(hor,mid,smoothstep(-0.05,0.35,h));
-        c=mix(c,top,smoothstep(0.3,0.95,h));
-        float glow=smoothstep(0.45,0.0,abs(h-0.02))*0.42;
+        vec3 c=mix(uHor,uMid,smoothstep(-0.05,0.35,h));
+        c=mix(c,uTop,smoothstep(0.3,0.95,h));
+        float glow=smoothstep(0.45,0.0,abs(h-0.02))*uGlow;
         c+=vec3(0.16,0.10,0.05)*glow;
         gl_FragColor=vec4(c,1.0);
       }`
   });
   scene.add(new THREE.Mesh(g,mat));
+  window.__sky={mat, stars:null, moon:null, disc:null};
 
   // stars
   const N=900, pos=new Float32Array(N*3), sz=new Float32Array(N);
@@ -670,17 +669,20 @@ function plane(w,h,mat,x,y,z,rx=0,ry=0,parent=world){
   sg.setAttribute('position',new THREE.BufferAttribute(pos,3));
   sg.setAttribute('asize',new THREE.BufferAttribute(sz,1));
   const sm=new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+    uniforms:{uAlpha:{value:0.9}},
     vertexShader:`attribute float asize; varying float vs; void main(){ vs=asize; vec4 mv=modelViewMatrix*vec4(position,1.0);
       gl_PointSize=asize*(300.0/-mv.z); gl_Position=projectionMatrix*mv; }`,
-    fragmentShader:`varying float vs; void main(){ vec2 d=gl_PointCoord-0.5; float a=smoothstep(0.5,0.0,length(d));
-      gl_FragColor=vec4(vec3(0.85,0.9,1.0),a*0.9); }`});
-  scene.add(new THREE.Points(sg,sm));
+    fragmentShader:`uniform float uAlpha; varying float vs; void main(){ vec2 d=gl_PointCoord-0.5; float a=smoothstep(0.5,0.0,length(d));
+      gl_FragColor=vec4(vec3(0.85,0.9,1.0),a*uAlpha); }`});
+  const starPts=new THREE.Points(sg,sm); scene.add(starPts);
+  window.__sky.stars=starPts;
 
   // moon
   const moonS=new THREE.Sprite(new THREE.SpriteMaterial({map:T.glow, color:0xdfe9ff, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false}));
   moonS.position.set(-120,110,-180); moonS.scale.set(70,70,1); scene.add(moonS);
   const disc=new THREE.Mesh(new THREE.CircleGeometry(9,32), new THREE.MeshBasicMaterial({color:0xf2f6ff}));
   disc.position.set(-120,110,-181); disc.lookAt(0,0,0); scene.add(disc);
+  window.__sky.moon=moonS; window.__sky.disc=disc;
 })();
 
 /* --- ground & paths --- */
@@ -1141,6 +1143,55 @@ function house(x,z,w,d,h,ry,opts={}){
     if(Math.max(sz.x,sz.y,sz.z)<0.55) o.castShadow=false;
   });
 })();
+
+
+/* ============================================================
+   day / night cycle
+   One continuous loop: noon, afternoon, dusk, night, dawn. Every light,
+   the sky dome, the fog and the exposure are interpolated between keys,
+   so it reads as a cycle rather than a switch.
+   ============================================================ */
+const DAY_CYCLE_SECONDS = 200;
+const DAY_KEYS = [
+  {t:0.00, sun:0xffc98a, si:1.4, sp:[-60,40,90],  hs:0x6d7f9e, hg:0x2e2418, hi:0.85, fog:0x0e0d14, fd:0.0125, ex:1.30, st:0.95, mo:1.0, top:0x03050c, mid:0x0d1326, hor:0x232338, gl:0.30},
+  {t:0.20, sun:0xffb27a, si:2.2, sp:[-40,34,70],  hs:0x7d8ca8, hg:0x35291c, hi:1.00, fog:0x141320, fd:0.0115, ex:1.32, st:0.70, mo:0.8, top:0x060a16, mid:0x141c34, hor:0x3a3248, gl:0.35},
+  {t:0.28, sun:0xff9d5c, si:3.0, sp:[-90,16,-40], hs:0xa08a9a, hg:0x4a3324, hi:1.20, fog:0x3a2a34, fd:0.0090, ex:1.24, st:0.18, mo:0.15, top:0x1a1a3a, mid:0x6a4a60, hor:0xd07a4a, gl:0.55},
+  {t:0.36, sun:0xffd9a8, si:4.4, sp:[-30,60,80],  hs:0xc2d2e8, hg:0x6a5642, hi:1.55, fog:0xa8b4c4, fd:0.0045, ex:1.06, st:0.00, mo:0.0, top:0x2a63a8, mid:0x6b9fd6, hor:0xd6e2ee, gl:0.22},
+  {t:0.50, sun:0xfff4de, si:4.8, sp:[40,120,60],  hs:0xcfe0f4, hg:0x7a6650, hi:1.65, fog:0xbcc8d8, fd:0.0038, ex:1.02, st:0.00, mo:0.0, top:0x2f6fbe, mid:0x74a6dc, hor:0xdae6f2, gl:0.20},
+  {t:0.64, sun:0xffe0b0, si:4.2, sp:[90,60,-30],  hs:0xc0c8d8, hg:0x6a5540, hi:1.45, fog:0xa8a6b4, fd:0.0048, ex:1.08, st:0.00, mo:0.0, top:0x2a5a9e, mid:0x7f9ec8, hor:0xe0d2c0, gl:0.28},
+  {t:0.74, sun:0xff8a44, si:2.6, sp:[80,20,-90],  hs:0x9a7a92, hg:0x50331f, hi:1.15, fog:0x4a2e34, fd:0.0085, ex:1.20, st:0.20, mo:0.25, top:0x1c1c40, mid:0x70485c, hor:0xd06a3c, gl:0.60},
+  {t:0.86, sun:0xffb27a, si:1.9, sp:[40,30,60],   hs:0x7d8ca8, hg:0x35291c, hi:0.95, fog:0x141320, fd:0.0115, ex:1.30, st:0.75, mo:0.85, top:0x060a16, mid:0x141c34, hor:0x3a3248, gl:0.35},
+  {t:1.00, sun:0xffc98a, si:1.4, sp:[-60,40,90],  hs:0x6d7f9e, hg:0x2e2418, hi:0.85, fog:0x0e0d14, fd:0.0125, ex:1.30, st:0.95, mo:1.0, top:0x03050c, mid:0x0d1326, hor:0x232338, gl:0.30}
+];
+const _cA=new THREE.Color(), _cB=new THREE.Color(), _vA=new THREE.Vector3(), _vB=new THREE.Vector3();
+function setTimeOfDay(t){
+  t = ((t%1)+1)%1;
+  let i=0; while(i<DAY_KEYS.length-2 && DAY_KEYS[i+1].t<=t) i++;
+  const a=DAY_KEYS[i], b=DAY_KEYS[i+1];
+  const f=Math.min(1,Math.max(0,(t-a.t)/(b.t-a.t)));
+  const mixC=(ca,cb)=>_cA.setHex(ca).lerp(_cB.setHex(cb),f).clone();
+  moon.color.copy(mixC(a.sun,b.sun)); moon.intensity=a.si+(b.si-a.si)*f;
+  _vA.fromArray(a.sp); _vB.fromArray(b.sp); moon.position.copy(_vA.lerp(_vB,f));
+  hemi.color.copy(mixC(a.hs,b.hs)); hemi.groundColor.copy(mixC(a.hg,b.hg));
+  hemi.intensity=a.hi+(b.hi-a.hi)*f;
+  scene.fog.color.copy(mixC(a.fog,b.fog)); scene.fog.density=a.fd+(b.fd-a.fd)*f;
+  renderer.toneMappingExposure=a.ex+(b.ex-a.ex)*f;
+  if(window.__sky){
+    window.__sky.mat.uniforms.uTop.value.copy(mixC(a.top,b.top));
+    window.__sky.mat.uniforms.uMid.value.copy(mixC(a.mid,b.mid));
+    window.__sky.mat.uniforms.uHor.value.copy(mixC(a.hor,b.hor));
+    window.__sky.mat.uniforms.uGlow.value=a.gl+(b.gl-a.gl)*f;
+    const st=a.st+(b.st-a.st)*f, mo=a.mo+(b.mo-a.mo)*f;
+    window.__sky.stars.material.uniforms.uAlpha.value=st*0.9;
+    window.__sky.stars.visible=st>0.01;
+    window.__sky.moon.material.opacity=mo;
+    window.__sky.disc.material.opacity=mo;
+    window.__sky.disc.visible=mo>0.02;
+  }
+}
+window.setTimeOfDay=setTimeOfDay;
+window.__day={t:0.50, cycle:DAY_CYCLE_SECONDS};
+setTimeOfDay(window.__day.t);
 
 /* ============================================================
    3. characters
@@ -2983,6 +3034,9 @@ document.addEventListener('visibilitychange', ()=>{ perfT=0; perfWins=0; perfAcc
 function loop(){
   requestAnimationFrame(loop);
   const dt=Math.min(0.05, clock.getDelta());
+  if(!window.__day) window.__day={t:0.50, cycle:200};
+  window.__day.t = (window.__day.t + dt/window.__day.cycle) % 1;
+  setTimeOfDay(window.__day.t);
   try{ step(dt); }catch(e){
     const d=$('err'); if(d){ d.style.display='block';
       d.textContent='خطأ: '+(e&&e.message)+'\n'+((e&&e.stack)||'').split('\n').slice(0,3).join('\n'); }
