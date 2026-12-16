@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261216-2348</div>
+<div id="stamp">build 261216-2352</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -2161,8 +2161,7 @@ function updatePlayer(dt,t){
   if(steering) camState.yaw = angleLerp(camState.yaw, a.yaw, 1-Math.exp(-6*dt));
 
   const dir=new THREE.Vector3();
-  const f=(keys['ArrowUp']?1:0)-(keys['ArrowDown']?1:0);
-  if(f) dir.addScaledVector(new THREE.Vector3(-Math.sin(a.yaw),0,-Math.cos(a.yaw)), f);
+  // arrows: left/right turn the body, up/down tilt the camera. Neither moves him.
   let ix=0, iz=0;
   if(keys['KeyW']) iz-=1;
   if(keys['KeyS']) iz+=1;
@@ -2247,6 +2246,10 @@ function updatePlayer(dt,t){
   camera.lookAt(camState.target);
 
   // mouse look
+  const tilt=(keys['ArrowUp']?1:0)-(keys['ArrowDown']?1:0);
+  if(tilt!==0){
+    camState.pitch = Math.max(-0.95, Math.min(1.30, camState.pitch - tilt*1.5*dt));
+  }
   if(input.my!==0){
     camState.pitch = Math.max(-0.95, Math.min(1.30, camState.pitch + input.my*0.0026));
     input.my=0;
