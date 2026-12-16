@@ -120,7 +120,7 @@
 
   /* touch */
   #touch{position:fixed;inset:0;pointer-events:none}
-  #joy{position:absolute;left:20px;bottom:120px;width:118px;height:118px;border-radius:50%;
+  #joy{position:absolute;left:20px;bottom:74px;width:118px;height:118px;border-radius:50%;
     border:1px solid rgba(230,193,105,.3);background:radial-gradient(circle,rgba(20,24,38,.6),rgba(8,10,18,.45));
     pointer-events:auto;touch-action:none}
   #joyKnob{position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;
@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261216-2336</div>
+<div id="stamp">build 261216-2348</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -396,7 +396,7 @@ window.applyLowTier = applyLowTier;
 
 /* input */
 const keys = Object.create(null);
-const input = {mx:0, atk:false, ult:false, dash:false, interact:false, escape:false, joyX:0, joyY:0, tAtk:false};
+const input = {mx:0, my:0, atk:false, ult:false, dash:false, interact:false, escape:false, joyX:0, joyY:0, tAtk:false};
 addEventListener('keydown', e=>{
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyE','KeyJ','KeyQ','KeyR','KeyV'].includes(e.code)) e.preventDefault();
   if(keys[e.code]) return;
@@ -420,7 +420,7 @@ canvas.addEventListener('mouseup', e=>{
   downPt=null;   // the mouse is the camera only; attacking is R
 });
 canvas.addEventListener('contextmenu', e=>e.preventDefault());
-addEventListener('mousemove', e=>{ input.mx += (e.movementX||0); });
+addEventListener('mousemove', e=>{ input.mx += (e.movementX||0); input.my += (e.movementY||0); });
 
 /* phones: play in landscape. Ask for fullscreen + orientation lock where the
    browser allows it, and otherwise show a clear rotate gate. */
@@ -455,11 +455,11 @@ if(isTouch){
     el.addEventListener('touchstart', e=>{ e.preventDefault(); on(); }, {passive:false});
     el.addEventListener('touchend', e=>{ e.preventDefault(); if(off) off(); }, {passive:false}); };
   bind('tbAtk', ()=>{ input.atk=true; });
-  bind('tbDash', ()=>{ input.dash=true; });
+  bind('tbDash', ()=>{ keys['ShiftLeft']=true; input.dash=true; }, ()=>{ keys['ShiftLeft']=false; });
   bind('tbE', ()=>{ input.interact=true; clickAdvance(); });
   let ct=null;
   canvas.addEventListener('touchstart', e=>{ const t=e.changedTouches[0]; ct={id:t.identifier,x:t.clientX,y:t.clientY}; clickAdvance(); }, {passive:true});
-  canvas.addEventListener('touchmove', e=>{ for(const t of e.changedTouches) if(ct&&t.identifier===ct.id){ input.mx += (t.clientX-ct.x)*1.7; ct.x=t.clientX; ct.y=t.clientY; } }, {passive:true});
+  canvas.addEventListener('touchmove', e=>{ for(const t of e.changedTouches) if(ct&&t.identifier===ct.id){ input.mx += (t.clientX-ct.x)*1.7; input.my += (t.clientY-ct.y)*1.7; ct.x=t.clientX; ct.y=t.clientY; } }, {passive:true});
   canvas.addEventListener('touchend', e=>{ for(const t of e.changedTouches) if(ct&&t.identifier===ct.id) ct=null; });
 }
 
@@ -1727,11 +1727,17 @@ function animTargets(a,t){
   if(st==='atk'){
     const kind=a.atkKind||1;
     if(kind===1){
-      T2.torso=[0.05, kf(p,[[0,0],[0.28,-0.55],[0.55,0.55],[1,0]]), 0];
-      T2.shR=[kf(p,[[0,-0.4],[0.28,-2.0],[0.55,0.85],[1,-0.2]]),0,kf(p,[[0,-0.3],[0.3,-0.9],[0.6,0.5],[1,-0.25]])];
-      T2.elR=[kf(p,[[0,-0.5],[0.3,-1.4],[0.55,-0.15],[1,-0.5]]),0,0];
-      T2.shL=[kf(p,[[0,0.2],[0.3,0.9],[0.6,-0.5],[1,0.2]]),0,0.25];
-      T2.hipL=[0.12,0,0]; T2.hipR=[-0.12,0,0];
+      // wind up behind the shoulder, snap through, settle: the torso leads the
+      // arm, the hips counter-rotate and the body leans into the cut
+      T2.torso=[0.05, kf(p,[[0,0],[0.22,-0.85],[0.34,-0.9],[0.5,0.85],[0.68,0.5],[1,0]]), 0];
+      T2.shR=[kf(p,[[0,-0.4],[0.22,-2.5],[0.34,-2.6],[0.5,0.75],[0.68,0.35],[1,-0.2]]),0,
+              kf(p,[[0,-0.3],[0.22,-1.15],[0.34,-1.2],[0.5,0.55],[0.68,0.2],[1,-0.25]])];
+      T2.elR=[kf(p,[[0,-0.5],[0.22,-1.75],[0.34,-1.8],[0.5,-0.1],[0.68,-0.35],[1,-0.5]]),0,0];
+      T2.shL=[kf(p,[[0,0.2],[0.22,1.05],[0.5,-0.65],[0.68,-0.3],[1,0.2]]),0,0.25];
+      T2.hipL=[0.16,0,0]; T2.hipR=[-0.16,0,0];
+      T2.kneeL=[0.1,0,0]; T2.kneeR=[0.1,0,0];
+      T2.rootPitch=kf(p,[[0,0],[0.22,0.08],[0.34,0.1],[0.5,-0.22],[0.68,-0.08],[1,0]]);
+      T2.rootY=kf(p,[[0,0],[0.34,0.02],[0.5,-0.06],[0.68,-0.02],[1,0]]);
     } else if(kind===2){
       T2.torso=[0.05, kf(p,[[0,0.2],[0.25,0.75],[0.55,-0.6],[1,0]]), 0];
       T2.shR=[kf(p,[[0,-0.2],[0.25,0.4],[0.55,-1.9],[1,-0.2]]),0,kf(p,[[0,-0.3],[0.25,0.6],[0.55,-1.0],[1,-0.25]])];
@@ -2241,6 +2247,10 @@ function updatePlayer(dt,t){
   camera.lookAt(camState.target);
 
   // mouse look
+  if(input.my!==0){
+    camState.pitch = Math.max(-0.95, Math.min(1.30, camState.pitch + input.my*0.0026));
+    input.my=0;
+  }
   if(input.mx!==0){
     camState.yaw -= input.mx*0.0032;
     input.mx=0;
@@ -2901,6 +2911,7 @@ function updateBattle(dt,t){
     const ch=Math.cos(camState.pitch)*camState.dist, cy=Math.sin(camState.pitch)*camState.dist;
     const desired=new THREE.Vector3(camState.target.x+Math.sin(camState.yaw)*ch, camState.target.y+cy+0.5, camState.target.z+Math.cos(camState.yaw)*ch);
     camera.position.lerp(desired, 1-Math.exp(-10*dt));
+    if(input.my!==0){ camState.pitch=Math.max(-0.95,Math.min(1.30,camState.pitch+input.my*0.0026)); input.my=0; }
     if(input.mx!==0){ camState.yaw-=input.mx*0.0032; input.mx=0; }
     camera.lookAt(camState.target);
   } else {
@@ -2911,6 +2922,7 @@ function updateBattle(dt,t){
     camera.position.lerp(desired, 1-Math.exp(-3*dt));
     camera.lookAt(new THREE.Vector3(mid.x, 1.6, mid.z));
     if(input.mx!==0) input.mx=0;
+    if(input.my!==0) input.my=0;
     // the mage stands and watches
     if(player){ player.groundSpeed=0; setState(player,'idle');
       player.yaw=angleLerp(player.yaw, Math.atan2(-(heroActor.pos.x-player.pos.x),-(heroActor.pos.z-player.pos.z)), 1-Math.exp(-4*dt));
