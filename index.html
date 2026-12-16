@@ -239,7 +239,7 @@
     <div class="tb" id="tbAtk">⚔</div>
   </div>
 </div>
-<div id="stamp">build 261216-2255</div>
+<div id="stamp">build 261216-2256</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -910,7 +910,7 @@ function house(x,z,w,d,h,ry,opts={}){
   }
   // chimney
   if(opts.chimney){ box(0.7,1.6,0.7,M.wall,w*0.28,h+0.7,d*0.2,0,g); }
-  colliders.push({x,z,r:Math.max(w,d)*0.62});
+  colliders.push({type:'box', x, z, hw:w/2, hd:d/2, ry});
   return g;
 }
 (function town(){
@@ -936,6 +936,7 @@ function house(x,z,w,d,h,ry,opts={}){
   [[0,-78,160,1,0],[0,78,160,1,0],[-78,0,1,160,Math.PI/2],[78,0,1,160,Math.PI/2]].forEach(([x,z,w,d,ry])=>{
     box(w*1.0,wallH,d*1.0,M.wall,x,wallH/2,z,ry);
     box(w*1.02,0.5,d*1.4,M.stoneDark,x,wallH,z,ry);
+    colliders.push({type:'box', x, z, hw:w/2, hd:d/2, ry});
   });
   [[-78,-78],[78,-78],[-78,78],[78,78],[0,-78],[0,78]].forEach(([x,z])=>{
     const t=cyl(3.0,3.6,13,M.wall,x,6.5,z,10);
@@ -1919,16 +1920,44 @@ function angleLerp(a,b,f){
   return a+d*f;
 }
 
-function moveWithCollision(a, dx, dz){
-  const nx=a.pos.x+dx, nz=a.pos.z+dz;
-  let px=nx, pz=nz;
+function resolveCollisions(a){
+  const R=0.42;
   for(const c of colliders){
-    const d=Math.hypot(px-c.x, pz-c.z);
-    const min=c.r+0.42;
-    if(d<min && d>0.0001){ const k=(min-d)/d; px+=(px-c.x)*k; pz+=(pz-c.z)*k; }
+    if(c.type==='box'){
+      const cos=Math.cos(c.ry||0), sin=Math.sin(c.ry||0);
+      const lx=a.pos.x-c.x, lz=a.pos.z-c.z;
+      const rx= lx*cos + lz*sin;
+      const rz= -lx*sin + lz*cos;
+      const dx=(c.hw+R)-Math.abs(rx);
+      const dz=(c.hd+R)-Math.abs(rz);
+      if(dx>0 && dz>0){
+        let nx=rx, nz=rz;
+        if(dx<dz) nx += (rx>=0?dx:-dx); else nz += (rz>=0?dz:-dz);
+        a.pos.x = c.x + (nx*cos - nz*sin);
+        a.pos.z = c.z + (nx*sin + nz*cos);
+      }
+    } else {
+      const d=Math.hypot(a.pos.x-c.x, a.pos.z-c.z);
+      const min=(c.r||0)+R;
+      if(d<min && d>0.0001){
+        const k=(min-d)/d;
+        a.pos.x += (a.pos.x-c.x)*k;
+        a.pos.z += (a.pos.z-c.z)*k;
+      }
+    }
   }
-  px=Math.max(-74,Math.min(74,px)); pz=Math.max(-74,Math.min(74,pz));
-  a.pos.x=px; a.pos.z=pz;
+  a.pos.x=Math.max(-74,Math.min(74,a.pos.x));
+  a.pos.z=Math.max(-74,Math.min(74,a.pos.z));
+}
+
+function moveWithCollision(a, dx, dz){
+  const dist=Math.hypot(dx,dz);
+  const steps=Math.max(1, Math.ceil(dist/0.22));
+  for(let i=0;i<steps;i++){
+    a.pos.x += dx/steps;
+    a.pos.z += dz/steps;
+    resolveCollisions(a);
+  }
 }
 
 function updatePlayer(dt,t){
@@ -2887,6 +2916,30 @@ function runDev(k){
     window.__pose=['saber','gilgamesh','alexander'].map((id,i)=>{
       const h=createHeroActor(id); h.pos.set((i-1)*1.35,0,10); h.yaw=Math.PI; return h; });
     GAME.mode='pose'; camera.position.set(0,1.45,6.1); camera.lookAt(0,1.0,10);
+    return; }
+  if(k==='htest'){ startGame();
+    setTimeout(()=>{
+      const A=player, res={};
+      const inside=(c)=>{ const cos=Math.cos(c.ry||0), sin=Math.sin(c.ry||0);
+        const lx=A.pos.x-c.x, lz=A.pos.z-c.z;
+        const rx=lx*cos+lz*sin, rz=-lx*sin+lz*cos;
+        return Math.abs(rx)<c.hw && Math.abs(rz)<c.hd; };
+      const box=colliders.find(c=>c.type==='box' && c.hw>3 && c.hd>3);
+      A.pos.set(box.x, 0, box.z + box.hd + 6);
+      const kd=c=>window.dispatchEvent(new KeyboardEvent('keydown',{code:c}));
+      const ku=c=>window.dispatchEvent(new KeyboardEvent('keyup',{code:c}));
+      A.yaw=0;
+      kd('KeyW'); kd('ShiftLeft');
+      for(let i=0;i<180;i++) step(1/60);
+      ku('KeyW'); ku('ShiftLeft');
+      res.insideAfterRun=inside(box);
+      res.distToCenter=+Math.hypot(A.pos.x-box.x, A.pos.z-box.z).toFixed(2);
+      A.pos.set(0,0,-70); A.yaw=0;
+      kd('KeyW'); for(let i=0;i<180;i++) step(1/60); ku('KeyW');
+      res.zAfterWall=+A.pos.z.toFixed(1);
+      res.colliders=colliders.length;
+      document.title='HTEST '+JSON.stringify(res);
+    }, 400);
     return; }
   if(k==='dtest'){ startGame();
     setTimeout(()=>{
