@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-0109</div>
+<div id="stamp">build 261217-0113</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -1355,19 +1355,19 @@ function buildRig(){
   const root=new THREE.Group();
   // the body is modelled facing +Z; this flips it so the rig's forward is -Z like the rest of the game
   const flip=new THREE.Group(); flip.rotation.y=Math.PI; root.add(flip);
-  const hips=new THREE.Group(); hips.position.y=0.95; flip.add(hips);
+  const hips=new THREE.Group(); hips.position.y=1.06; flip.add(hips);
   const torso=new THREE.Group(); hips.add(torso);
-  const chest=new THREE.Group(); chest.position.y=0.22; torso.add(chest);
-  const neck=new THREE.Group(); neck.position.y=0.30; chest.add(neck);
+  const chest=new THREE.Group(); chest.position.y=0.26; torso.add(chest);
+  const neck=new THREE.Group(); neck.position.y=0.34; chest.add(neck);
   const head=new THREE.Group(); head.position.y=0.10; neck.add(head);
-  const shoulder=(sx)=>{ const g=new THREE.Group(); g.position.set(sx*0.205,0.19,0); chest.add(g);
-    const el=new THREE.Group(); el.position.y=-0.30; g.add(el);
-    const hand=new THREE.Group(); hand.position.y=-0.28; el.add(hand);
+  const shoulder=(sx)=>{ const g=new THREE.Group(); g.position.set(sx*0.225,0.19,0); chest.add(g);
+    const el=new THREE.Group(); el.position.y=-0.33; g.add(el);
+    const hand=new THREE.Group(); hand.position.y=-0.31; el.add(hand);
     return {sh:g, el, hand}; };
   const L=shoulder(1), R=shoulder(-1);
-  const leg=(sx)=>{ const g=new THREE.Group(); g.position.set(sx*0.11,-0.02,0); hips.add(g);
-    const kn=new THREE.Group(); kn.position.y=-0.47; g.add(kn);
-    const ft=new THREE.Group(); ft.position.y=-0.42; kn.add(ft);
+  const leg=(sx)=>{ const g=new THREE.Group(); g.position.set(sx*0.10,-0.02,0); hips.add(g);
+    const kn=new THREE.Group(); kn.position.y=-0.54; g.add(kn);
+    const ft=new THREE.Group(); ft.position.y=-0.48; kn.add(ft);
     return {hip:g, knee:kn, foot:ft}; };
   const LL=leg(1), RL=leg(-1);
   return {root, hips, torso, chest, neck, head,
@@ -1700,18 +1700,24 @@ function animTargets(a,t){
     const ph=a.runPhase;
     const amp = Math.min(1, spd/5.2);
     if(moving){
-      T2.hipL=[Math.sin(ph)*0.75*amp,0,0];
-      T2.hipR=[-Math.sin(ph)*0.75*amp,0,0];
-      T2.kneeL=[Math.max(0,-Math.sin(ph-0.4))*1.0*amp,0,0];
-      T2.kneeR=[Math.max(0,Math.sin(ph-0.4))*1.0*amp,0,0];
-      T2.shL=[-Math.sin(ph)*0.55*amp,0,0.22];
-      T2.shR=[Math.sin(ph)*0.45*amp,0,-0.22];
-      T2.elL=[-0.45-0.2*amp,0,0];
-      T2.elR=[-0.55-0.2*amp,0,0];
-      T2.torso=[0.10*amp+Math.sin(ph*2)*0.03,Math.sin(ph)*0.10*amp,0];
-      T2.chest=[0.04,Math.sin(ph)*0.06,0];
-      T2.head=[-0.06,0,0];
-      T2.rootY=Math.abs(Math.sin(ph))*0.055*amp;
+      // contact-driven gait: the leading leg reaches, the trailing leg pushes off,
+      // the swing leg folds at the knee, arms counter the legs and the shoulders
+      // counter the hips. Two bounces per cycle, lowest at each foot contact.
+      const s=Math.sin(ph), c=Math.cos(ph);
+      const liftL=Math.max(0,-s), liftR=Math.max(0,s);
+      T2.hipL=[ s*0.80*amp, 0, 0.02];
+      T2.hipR=[-s*0.80*amp, 0,-0.02];
+      T2.kneeL=[ liftL*1.25*amp + 0.05, 0, 0];
+      T2.kneeR=[ liftR*1.25*amp + 0.05, 0, 0];
+      T2.shL=[-s*0.70*amp, 0, 0.20];
+      T2.shR=[ s*0.62*amp, 0,-0.20];
+      T2.elL=[-0.55-0.55*amp, 0, 0];
+      T2.elR=[-0.65-0.55*amp, 0, 0];
+      T2.torso=[0.10+0.10*amp, -s*0.16*amp, 0];
+      T2.chest=[0.03, -s*0.10*amp, 0];
+      T2.head=[-0.06-0.05*amp, s*0.05*amp, 0];
+      T2.rootY=-0.02*amp + Math.abs(c)*0.075*amp;
+      T2.rootPitch=0.06*amp;
     } else {
       const b=Math.sin(t*1.7);
       T2.shL=[0.02,0,0.20+b*0.02]; T2.shR=[-0.06,0,-0.20];
