@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-0011</div>
+<div id="stamp">build 261217-0109</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -1819,12 +1819,11 @@ let ACTOR_SEQ=0;
 const TOON_RAMP=(()=>{ const px=[]; [70,140,215,255].forEach(v=>{ px.push(v,v,v,255); }); const t=new THREE.DataTexture(new Uint8Array(px),4,1,THREE.RGBAFormat); t.minFilter=THREE.NearestFilter; t.magFilter=THREE.NearestFilter; t.generateMipmaps=false; t.needsUpdate=true; return t; })();
 function toonify(rig, outline){
   const meshes=[];
-  rig.root.traverse(o=>{ if(o.isMesh && o.material && o.material.color) meshes.push(o); });
+  rig.root.traverse(o=>{ if(o.isMesh && o.material && o.material.color && !o.material.transparent && o.material.blending===THREE.NormalBlending) meshes.push(o); });
   for(const o of meshes){
     const old=o.material;
     const m=new THREE.MeshToonMaterial({ color:old.color.clone(), map:old.map||null, gradientMap:TOON_RAMP, transparent:old.transparent, opacity:old.opacity, side:old.side, emissive:old.emissive?old.emissive.clone():0x000000, emissiveIntensity:old.emissiveIntensity||1 });
     if(outline){ if(!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const rr=o.geometry.boundingSphere?o.geometry.boundingSphere.radius:1; let anc=o, sword=false; while(anc){ if(anc.userData && anc.userData.bladeLen){ sword=true; break; } anc=anc.parent; } if(rr>0.16 && !sword){ const om=new THREE.MeshBasicMaterial({color:0x0a0a12, side:THREE.BackSide}); const shell=new THREE.Mesh(o.geometry, om); shell.scale.setScalar(1.028); o.add(shell); } }
-    if(outline){ const om=new THREE.MeshBasicMaterial({color:0x0a0a12, side:THREE.BackSide}); const shell=new THREE.Mesh(o.geometry, om); shell.scale.setScalar(1.055); o.add(shell); }
   }
 }
 function makeActor(rig, kind){
@@ -2194,7 +2193,8 @@ function updatePlayer(dt,t){
     moveWithCollision(a, dir.x*move*dt, dir.z*move*dt);
     a.runPhase += dt*(6.6+move*0.62);
     setState(a,'run');
-  } else if(!busy){ setState(a,'idle'); }
+  } else if(!busy && a.state!=='atk'){ setState(a,'idle'); }
+  if(a.state==='atk' && a.stateT>0.58){ setState(a,'idle'); }
 
   // stand on raised surfaces (plaza, shrine steps) instead of sinking into them
   const gy=groundHeight(a.pos.x,a.pos.z);
@@ -2756,7 +2756,7 @@ function heroBrain(a, foe, dt, t){
   if(!a.alive) return;
   a.atkCd=Math.max(0,(a.atkCd||0)-dt);
   if(a.state==='atk'||a.state==='ult'||a.state==='dash'||a.state==='hurt') return;
-  if(!foe || !foe.alive){ a.groundSpeed=0; setState(a,'idle'); return; }
+  if(!foe || !foe.alive){ a.groundSpeed=0; if(a.state!=='atk') setState(a,'idle'); return; }
   const d=a.pos.distanceTo(foe.pos);
   const to=foe.pos.clone().sub(a.pos).setY(0);
   const dir=to.clone().normalize();
