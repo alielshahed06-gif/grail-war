@@ -239,7 +239,7 @@
     <div class="tb" id="tbAtk">⚔</div>
   </div>
 </div>
-<div id="stamp">build 261216-2316</div>
+<div id="stamp">build 261216-2318</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -290,7 +290,7 @@ const GPU = (()=>{ try{
   }catch(e){ return ''; } })();
 const _forceQ = new URLSearchParams(location.search).get('q');
 const WEAK = _forceQ ? _forceQ==='low' : /intel|swiftshader|software|llvmpipe|mali|adreno|powervr|videocore/i.test(GPU);
-const PIX_CAP = WEAK ? 1.0 : 1.25;
+let PIX_CAP = WEAK ? 1.0 : 1.25;
 
 const renderer = new THREE.WebGLRenderer({canvas, antialias:!WEAK, powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,PIX_CAP));
@@ -337,11 +337,35 @@ moon.shadow.bias=-0.0008; moon.shadow.normalBias=0.035;
 scene.add(moon);
 /* the fill light is a second full per-fragment light pass; on weak GPUs the
    hemisphere light already carries the cool sky bounce, so skip it there */
+let fillLight = null;
 if(!WEAK){
-  const fill = new THREE.DirectionalLight(0x7f9ad8, 0.85);
-  fill.position.set(30, 18, 40);
-  scene.add(fill);
+  fillLight = new THREE.DirectionalLight(0x7f9ad8, 0.85);
+  fillLight.position.set(30, 18, 40);
+  scene.add(fillLight);
 }
+
+/* One-way quality downgrade. If the first seconds of real frames show the
+   machine cannot hold ~50 fps, drop to the low tier exactly once. It never
+   reverses, so the resolution can never oscillate, which is what made the
+   screen flicker before. */
+function applyLowTier(){
+  const q = window.__quality;
+  if(q.lowApplied || WEAK) return;
+  q.lowApplied = true;
+  PIX_CAP = 1.0;
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.0));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  moon.shadow.mapSize.set(512,512);
+  if(moon.shadow.map){ moon.shadow.map.dispose(); moon.shadow.map = null; }
+  if(fillLight){ scene.remove(fillLight); fillLight = null; }
+  if(window.__plazaLights) window.__plazaLights.forEach((pl,i)=>{ if(i%2 && pl.parent) pl.parent.remove(pl); });
+  scene.traverse(o=>{ if(o.material){ const ms=Array.isArray(o.material)?o.material:[o.material]; ms.forEach(m=>{ m.needsUpdate=true; }); } });
+  q.pixelRatio = renderer.getPixelRatio();
+  q.shadowType = 'PCF';
+  q.lowApplied = true;
+}
+window.applyLowTier = applyLowTier;
 
 /* subtle environment so metal and stone are not flat */
 (function env(){
@@ -679,7 +703,8 @@ function plane(w,h,mat,x,y,z,rx=0,ry=0,parent=world){
       blending:THREE.AdditiveBlending, depthWrite:false}));
     fire.position.set(bx,1.72,bz); fire.scale.set(2.4,2.4,1); world.add(fire);
     const pl=new THREE.PointLight(0xff8a3a, 16, 20, 2); pl.position.set(bx,1.8,bz);
-    if(!WEAK || i%2===0) world.add(pl);
+    window.__plazaLights=window.__plazaLights||[];
+    if(!WEAK || i%2===0){ world.add(pl); window.__plazaLights.push(pl); }
     updaters.push((dt,t)=>{ fire.scale.setScalar(2.1+Math.sin(t*6+i*2)*0.3); pl.intensity=14+Math.sin(t*9+i)*3; });
     colliders.push({x:bx,z:bz,r:0.55});
   }
@@ -2909,6 +2934,8 @@ function diag(fps,info){
   document.title = `fps${(fps||0).toFixed(0)} | cam ${camera.position.x.toFixed(1)},${camera.position.y.toFixed(1)},${camera.position.z.toFixed(1)} | tgt ${camState.target.x.toFixed(1)},${camState.target.y.toFixed(1)},${camState.target.z.toFixed(1)} | pl ${player?player.pos.x.toFixed(1)+','+player.pos.z.toFixed(1):'-'} | mode ${GAME.mode} | calls ${info.calls} tris ${(info.triangles/1000).toFixed(0)}k`;
 }
 
+let perfT=0, perfWins=0;
+document.addEventListener('visibilitychange', ()=>{ perfT=0; perfWins=0; perfAcc=0; perfFrames=0; });
 function loop(){
   requestAnimationFrame(loop);
   const dt=Math.min(0.05, clock.getDelta());
@@ -2918,7 +2945,7 @@ function loop(){
     console.error(e);
   }
   renderer.render(scene,camera);
-  perfAcc+=dt; perfFrames++;
+  perfAcc+=dt; perfFrames++; perfT+=dt;
   if(perfAcc>0.5){
     const fps=perfFrames/perfAcc;
     const info=renderer.info.render;
@@ -2926,6 +2953,11 @@ function loop(){
     diag(fps,info);
     const el=$('perf');
     if(!el.classList.contains('hide')) el.textContent=`${fps.toFixed(0)} fps · ${(1000/fps).toFixed(1)} ms\ncalls ${info.calls} · tris ${(info.triangles/1000).toFixed(0)}k`;
+    perfWins++;
+    // only decide after ~3 s of visible frames, so a throttled or background tab
+    // can never trigger the downgrade
+    if(!window.__quality.lowApplied && !window.__quality.weak && perfWins>=6 &&
+       document.visibilityState==='visible' && fps<50) applyLowTier();
     perfAcc=0; perfFrames=0;
   }
 }
@@ -3009,7 +3041,7 @@ function runDev(k){
       A.pos.set(-40,0,0); A.yaw=Math.atan2(-1,0); walkTo(-200,0,10,true); b.push(+A.pos.x.toFixed(1));
       res.boundary=b;
       res.quality=window.__quality;
-      document.title='RTEST '+JSON.stringify(res);
+      window.__rtest=res; document.title='RTEST '+JSON.stringify(res);
     }, 400);
     return; }
   if(k==='dtest'){ startGame();
@@ -3135,7 +3167,8 @@ if(dev) setTimeout(()=>{ try{ runDev(dev); if(qs.get('t')) window.__sim(parseFlo
 // expose a few handles for automated checks
 window.__booted=true;
 window.__api={ startGame, chooseBattleMode, GAME, HEROES, get player(){return player;}, get hero(){return heroActor;},
-  get battle(){return BATTLE;}, get rivals(){return rivals;} };
+  get battle(){return BATTLE;}, get rivals(){return rivals;},
+  step, camState, colliders, CIRCLE, keys, applyLowTier };
 </script>
 </body>
 </html>
