@@ -1008,7 +1008,7 @@ function mkMat(c,o={}){
     color:c, roughness:o.rough!==undefined?o.rough:0.62, metalness:o.metal!==undefined?o.metal:0.25,
     emissive:o.em||0x000000, emissiveIntensity:o.emi!==undefined?o.emi:1,
     side:o.side||THREE.FrontSide, transparent:!!o.trans, opacity:o.op!==undefined?o.op:1,
-    flatShading:!!o.flat
+    flatShading:!!o.flat, map:o.map||null, envMapIntensity:o.env!==undefined?o.env:1.0
   });
 }
 function capsule(r,len,m,seg=12){ const g=new THREE.Mesh(new THREE.CapsuleGeometry(r,len,4,seg), m); g.castShadow=true; return g; }
@@ -1017,7 +1017,8 @@ function cone(r,h,m,seg=10){ const g=new THREE.Mesh(new THREE.ConeGeometry(r,h,s
 function cylm(rt,rb,h,m,seg=12){ const g=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg), m); g.castShadow=true; return g; }
 function torus(r,t,m,seg=8,rseg=20){ const g=new THREE.Mesh(new THREE.TorusGeometry(r,t,rseg,seg), m); g.castShadow=true; return g; }
 function lathe(profile, m, seg=18){
-  const pts=profile.map(p=>new THREE.Vector2(p[0],p[1]));
+  // LatheGeometry needs points ordered bottom -> top or the normals invert and the mesh renders black
+  const pts=profile.slice().sort((a,b)=>a[1]-b[1]).map(p=>new THREE.Vector2(Math.max(0.001,p[0]),p[1]));
   const g=new THREE.Mesh(new THREE.LatheGeometry(pts,seg), m);
   g.castShadow=true; return g;
 }
@@ -1032,6 +1033,30 @@ function plate(w,h,d,r,m){
   geo.center();
   const mesh=new THREE.Mesh(geo,m); mesh.castShadow=true; return mesh;
 }
+
+/* cloth: soft vertical folds, used as a colour-multiplier map */
+T.clothTex = tex(256,256,(g,w,h)=>{
+  g.fillStyle='#f2f2f2'; g.fillRect(0,0,w,h);
+  for(let x=0;x<w;x++){
+    const v=0.70+0.30*Math.sin(x*0.29)*Math.sin(x*0.083+0.7);
+    g.fillStyle=`rgba(0,0,0,${(1-v)*0.55})`; g.fillRect(x,0,1,h);
+  }
+  for(let i=0;i<700;i++){ g.fillStyle=`rgba(255,255,255,${Math.random()*0.06})`;
+    g.fillRect(Math.random()*w,Math.random()*h,1,1); }
+  // a heavier fold every so often
+  for(let i=0;i<6;i++){ const x=Math.random()*w;
+    const grd=g.createLinearGradient(x-10,0,x+10,0);
+    grd.addColorStop(0,'rgba(0,0,0,0)'); grd.addColorStop(0.5,'rgba(0,0,0,0.28)'); grd.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=grd; g.fillRect(x-10,0,20,h); }
+},1);
+T.clothTex.wrapS=T.clothTex.wrapT=THREE.RepeatWrapping;
+/* metal: brushed streaks + edge wear */
+T.metalTex = tex(256,256,(g,w,h)=>{
+  g.fillStyle='#e8e8ea'; g.fillRect(0,0,w,h);
+  for(let i=0;i<1400;i++){ g.strokeStyle=`rgba(${Math.random()<0.5?'255,255,255':'40,44,52'},${Math.random()*0.10})`;
+    g.lineWidth=1; const y=Math.random()*h; g.beginPath(); g.moveTo(0,y); g.lineTo(w,y+(Math.random()-0.5)*4); g.stroke(); }
+  speckle(g,w,h,260,['#ffffff','#2a2d34'],0.02,0.10,1.4);
+},1);
 
 /* ---------------- sword ---------------- */
 function makeSword(o={}){
@@ -1048,7 +1073,7 @@ function makeSword(o={}){
   const fuller=new THREE.Mesh(new THREE.PlaneGeometry(W*0.16, L*0.86), new THREE.MeshBasicMaterial({
     color:o.glow||0x9fd8ff, transparent:true, opacity:0.85, blending:THREE.AdditiveBlending, depthWrite:false}));
   fuller.position.set(0, L*0.47, 0.017); g.add(fuller);
-  const guard=plate(W*2.7, 0.075, 0.05, 0.025, goldMat); guard.position.y=-0.02; g.add(guard);
+  const guard=plate(W*2.2, 0.055, 0.04, 0.02, goldMat); guard.position.y=-0.02; g.add(guard);
   if(o.wings){ [-1,1].forEach(sx=>{ const w=cone(0.05,0.28,goldMat,6);
     w.position.set(sx*W*1.9,0.06,0); w.rotation.z=sx*1.1; g.add(w); }); }
   const grip=cylm(0.035,0.032,0.24,mkMat(o.grip||0x2a1b2a,{rough:0.85}),8); grip.position.y=-0.16; g.add(grip);
@@ -1071,15 +1096,13 @@ function makeCape(w,len,m,trimMat){
     pos.setZ(i, Math.pow(1-k,1.7)*w*0.22);
   }
   geo.computeVertexNormals();
+  geo.translate(0,-len/2,0);   // hang from the attachment point, not from the middle
   const mesh=new THREE.Mesh(geo,m); mesh.castShadow=true;
-  mesh.position.y=-len/2;
   mesh.userData.rest=Float32Array.from(geo.attributes.position.array);
   mesh.userData.len=len;
   if(trimMat){
     const tr=new THREE.Mesh(new THREE.PlaneGeometry(w*0.86,0.05), trimMat);
     tr.position.set(0,-len/2+0.03,0.02); mesh.add(tr);
-    const tr2=new THREE.Mesh(new THREE.PlaneGeometry(w*0.9,0.04), trimMat);
-    tr2.position.set(0,len/2-0.02,0.02); mesh.add(tr2);
   }
   return mesh;
 }
@@ -1103,14 +1126,14 @@ function buildRig(){
   const chest=new THREE.Group(); chest.position.y=0.22; torso.add(chest);
   const neck=new THREE.Group(); neck.position.y=0.30; chest.add(neck);
   const head=new THREE.Group(); head.position.y=0.10; neck.add(head);
-  const shoulder=(sx)=>{ const g=new THREE.Group(); g.position.set(sx*0.195,0.19,0); chest.add(g);
+  const shoulder=(sx)=>{ const g=new THREE.Group(); g.position.set(sx*0.205,0.19,0); chest.add(g);
     const el=new THREE.Group(); el.position.y=-0.30; g.add(el);
     const hand=new THREE.Group(); hand.position.y=-0.28; el.add(hand);
     return {sh:g, el, hand}; };
   const L=shoulder(1), R=shoulder(-1);
   const leg=(sx)=>{ const g=new THREE.Group(); g.position.set(sx*0.11,-0.02,0); hips.add(g);
-    const kn=new THREE.Group(); kn.position.y=-0.45; g.add(kn);
-    const ft=new THREE.Group(); ft.position.y=-0.40; kn.add(ft);
+    const kn=new THREE.Group(); kn.position.y=-0.47; g.add(kn);
+    const ft=new THREE.Group(); ft.position.y=-0.42; kn.add(ft);
     return {hip:g, knee:kn, foot:ft}; };
   const LL=leg(1), RL=leg(-1);
   return {root, hips, torso, chest, neck, head,
@@ -1134,9 +1157,9 @@ function addLimb(rig){
   const belt=torus(0.152,0.026, rig.trimMat, 10, 20); belt.rotation.x=Math.PI/2; belt.position.y=0.04; rig.hips.add(belt); P.push(belt);
   // neck + head
   const nk=cylm(0.052,0.062,0.10, skin, 10); nk.position.y=0.02; rig.neck.add(nk); P.push(nk);
-  const hd=sph(0.112, skin, 18); hd.scale.set(0.95,1.06,0.94); hd.position.y=0.03; rig.head.add(hd); P.push(hd);
+  const hd=sph(0.105, skin, 18); hd.scale.set(0.92,1.04,0.92); hd.position.y=0.03; rig.head.add(hd); P.push(hd);
   // jaw / chin
-  const jaw=sph(0.088, skin, 14); jaw.scale.set(0.92,0.72,0.9); jaw.position.set(0,-0.045,0.022); rig.head.add(jaw); P.push(jaw);
+  const jaw=sph(0.082, skin, 14); jaw.scale.set(0.9,0.7,0.88); jaw.position.set(0,-0.045,0.022); rig.head.add(jaw); P.push(jaw);
   // face mask (a designed visor rather than a bare face)
   const maskMat = rig.maskMat || mkMat(0x6b7382,{rough:0.35,metal:0.9});
   const mask=plate(0.155,0.105,0.035,0.045, maskMat);
@@ -1151,10 +1174,57 @@ function addLimb(rig){
   });
   // legs
   [[rig.hipL,rig.kneeL,rig.footL],[rig.hipR,rig.kneeR,rig.footR]].forEach(([hip,kn,ft])=>{
-    const th=capsule(0.086,0.29, rig.bodyMat,12); th.position.y=-0.225; hip.add(th); P.push(th);
-    const sn=capsule(0.068,0.27, rig.bodyMat,12); sn.position.y=-0.2; kn.add(sn); P.push(sn);
-    const boot=capsule(0.062,0.10, rig.armorMat,12); boot.position.set(0,-0.02,0.025); boot.scale.set(1,0.85,1.55); ft.add(boot); P.push(boot);
+    const th=capsule(0.084,0.31, rig.bodyMat,12); th.position.y=-0.235; hip.add(th); P.push(th);
+    const sn=capsule(0.066,0.29, rig.bodyMat,12); sn.position.y=-0.21; kn.add(sn); P.push(sn);
+    const boot=capsule(0.064,0.12, rig.armorMat,12); boot.position.set(0,-0.02,0.03); boot.scale.set(1,0.9,1.6); ft.add(boot); P.push(boot);
+    const kg=lathe([[0.001,0.09],[0.062,0.08],[0.07,0.0],[0.058,-0.08],[0.001,-0.09]], rig.armorMat, 12);
+    kg.position.y=0.02; kn.add(kg); P.push(kg);
   });
+}
+
+/* ---------------- arm armour ---------------- */
+function addArmArmour(rig, mat){
+  const P=rig.parts;
+  [rig.shL,rig.shR].forEach(sh=>{
+    const up=lathe([[0.001,0.15],[0.072,0.13],[0.078,0.02],[0.064,-0.13],[0.001,-0.15]], mat, 14);
+    up.position.y=-0.15; sh.add(up); P.push(up);
+  });
+}
+
+/* ---------------- helmets ---------------- */
+function addHelmet(rig, kind, mats){
+  const main=mats.main, trim=mats.trim, cloth=mats.cloth;
+  const P=rig.parts;
+  if(kind==='saber'){
+    const skull=lathe([[0.001,0.13],[0.075,0.125],[0.115,0.075],[0.125,0.0],[0.122,-0.06],[0.108,-0.10],[0.001,-0.11]], main, 18);
+    skull.position.y=0.03; rig.head.add(skull); P.push(skull);
+    const visor=plate(0.16,0.075,0.03,0.03, trim); visor.position.set(0,0.005,0.10); rig.head.add(visor); P.push(visor);
+    const slit=new THREE.Mesh(new THREE.PlaneGeometry(0.13,0.016), new THREE.MeshBasicMaterial({color:0x9fe8ff, transparent:true, opacity:0.95}));
+    slit.position.set(0,0.012,0.117); rig.head.add(slit);
+    const crest=plate(0.035,0.19,0.03,0.02, trim); crest.position.set(0,0.17,-0.01); crest.rotation.x=-0.1; rig.head.add(crest); P.push(crest);
+    const band=torus(0.118,0.012,trim,8,20); band.rotation.x=Math.PI/2; band.position.y=0.075; rig.head.add(band); P.push(band);
+    for(let i=0;i<5;i++){ const sp=cone(0.016,0.07,trim,5); const a=-0.7+i*0.35;
+      sp.position.set(Math.sin(a)*0.10,0.13,Math.cos(a)*0.06); sp.rotation.z=-Math.sin(a)*0.4; rig.head.add(sp); }
+    [-1,1].forEach(sx=>{ const cg=plate(0.035,0.10,0.05,0.015,main); cg.position.set(sx*0.098,-0.02,0.055); cg.rotation.y=sx*0.35; rig.head.add(cg); P.push(cg); });
+  }
+  if(kind==='gilgamesh'){
+    const crown=lathe([[0.001,0.06],[0.115,0.05],[0.128,0.0],[0.120,-0.05],[0.001,-0.06]], main, 18);
+    crown.position.y=0.10; rig.head.add(crown); P.push(crown);
+    for(let i=0;i<9;i++){ const a=(i/9)*Math.PI*2;
+      const sp=cone(0.022,0.13+Math.random()*0.05,trim,5);
+      sp.position.set(Math.cos(a)*0.115,0.19,Math.sin(a)*0.115); sp.rotation.z=-Math.cos(a)*0.25; rig.head.add(sp); }
+    const brow=plate(0.19,0.05,0.035,0.02,trim); brow.position.set(0,0.075,0.085); rig.head.add(brow); P.push(brow);
+    const gem=sph(0.022,mkMat(0xc0202a,{em:0xff3a2a,emi:2.4,rough:0.3}),10); gem.position.set(0,0.078,0.105); rig.head.add(gem);
+  }
+  if(kind==='alexander'){
+    const skull=lathe([[0.001,0.12],[0.08,0.115],[0.118,0.06],[0.125,0.0],[0.118,-0.06],[0.001,-0.075]], main, 18);
+    skull.position.y=0.035; rig.head.add(skull); P.push(skull);
+    const crest=new THREE.Mesh(new THREE.CapsuleGeometry(0.045,0.20,4,10), cloth);
+    crest.position.set(0,0.19,-0.02); crest.rotation.z=Math.PI/2; crest.scale.set(1,1,0.55); rig.head.add(crest); P.push(crest);
+    const holder=plate(0.03,0.14,0.03,0.015,trim); holder.position.set(0,0.14,-0.02); rig.head.add(holder); P.push(holder);
+    [-1,1].forEach(sx=>{ const cg=plate(0.03,0.11,0.06,0.015,main); cg.position.set(sx*0.10,-0.01,0.045); cg.rotation.y=sx*0.3; rig.head.add(cg); P.push(cg); });
+    const band=torus(0.12,0.012,trim,8,20); band.rotation.x=Math.PI/2; band.position.y=0.06; rig.head.add(band); P.push(band);
+  }
 }
 
 /* ---------------- hero specs ---------------- */
@@ -1194,8 +1264,8 @@ function buildHero(id){
   const P=rig.parts;
 
   if(id==='saber'){
-    const steel=mkMat(0xd2dcea,{rough:0.20,metal:1});
-    const blue =mkMat(0x1e3f8f,{rough:0.55,metal:0.15});
+    const steel=mkMat(0xdae3f0,{rough:0.22,metal:1,map:T.metalTex});
+    const blue =mkMat(0x2a56b8,{rough:0.72,metal:0.12,map:T.clothTex});
     const gold =mkMat(0xd8b25a,{rough:0.24,metal:1});
     rig.bodyMat=steel; rig.armorMat=steel; rig.trimMat=gold; rig.maskMat=mkMat(0xb9c6da,{rough:0.18,metal:1}); rig.clothMat=blue; rig.skinMat=mkMat(0xf2dccb,{rough:0.78});
     addLimb(rig);
@@ -1227,7 +1297,7 @@ function buildHero(id){
     const sc=plate(0.19,0.40,0.02,0.03, blue); sc.position.set(0,-0.17,0.145); sc.rotation.x=0.05; rig.hips.add(sc); P.push(sc);
     const scb=plate(0.19,0.40,0.02,0.03, blue); scb.position.set(0,-0.17,-0.145); scb.rotation.x=-0.05; rig.hips.add(scb); P.push(scb);
     // cape
-    const cape=makeCape(0.50,0.95, mkMat(0x1b3a86,{rough:0.9,side:THREE.DoubleSide,em:0x0a1a40,emi:0.35}), gold);
+    const cape=makeCape(0.50,0.95, mkMat(0x2b55b0,{rough:0.92,side:THREE.DoubleSide,em:0x0a1a40,emi:0.30,map:T.clothTex}), gold);
     cape.position.set(0,0.19,-0.125); cape.rotation.x=-0.20; rig.chest.add(cape); rig.cape=cape; P.push(cape);
     // hair
     const hair=mkMat(0xf2d79a,{rough:0.5,metal:0.15});
@@ -1239,15 +1309,16 @@ function buildHero(id){
       b.position.set(-0.062+i*0.031,0.085,0.078); b.rotation.x=0.55; b.rotation.z=(Math.random()-0.5)*0.25; rig.head.add(b); }
     const cir=torus(0.10,0.010,gold,8,18); cir.rotation.x=Math.PI/2; cir.position.y=0.075; rig.head.add(cir); P.push(cir);
     [-1,1].forEach(sx=>{ const e=sph(0.019,mkMat(0x6fd0ff,{em:0x6fd0ff,emi:3}),8); e.position.set(sx*0.042,0.015,0.098); rig.head.add(e); });
+    addArmArmour(rig,steel); addHelmet(rig,'saber',{main:steel,trim:gold,cloth:blue});
     const sw=makeSword({len:1.25,width:0.10,glow:0x9fe8ff,grip:0x2a3f7a,wings:true});
     sw.position.set(0,0.14,0.03); sw.rotation.set(0,0,0.14);
     rig.handR.add(sw); rig.weapon=sw;
   }
 
   if(id==='gilgamesh'){
-    const gold=mkMat(0xe0b23c,{rough:0.16,metal:1,em:0x3a2600,emi:0.45});
+    const gold=mkMat(0xe8bc46,{rough:0.18,metal:1,em:0x3a2600,emi:0.40,map:T.metalTex});
     const dark=mkMat(0x5a3034,{rough:0.7,metal:0.2});
-    const red =mkMat(0x8e1b25,{rough:0.75,metal:0.1,side:THREE.DoubleSide});
+    const red =mkMat(0xa8232e,{rough:0.8,metal:0.08,side:THREE.DoubleSide,map:T.clothTex});
     rig.bodyMat=dark; rig.armorMat=gold; rig.trimMat=mkMat(0xffd77a,{rough:0.18,metal:1}); rig.maskMat=mkMat(0xd8ae4a,{rough:0.16,metal:1}); rig.clothMat=red;
     rig.skinMat=mkMat(0xefd4bf,{rough:0.78});
     addLimb(rig);
@@ -1274,15 +1345,16 @@ function buildHero(id){
       sp.rotation.set(Math.sin(a)*0.75,0,Math.cos(a)*0.75); rig.head.add(sp); }
     [-1,1].forEach(sx=>{ const e=torus(0.028,0.007,rig.trimMat,6,12); e.position.set(sx*0.10,-0.02,0.01); e.rotation.y=Math.PI/2; rig.head.add(e); });
     [-1,1].forEach(sx=>{ const e=sph(0.019,mkMat(0xffd166,{em:0xffb347,emi:3}),8); e.position.set(sx*0.044,0.015,0.098); rig.head.add(e); });
+    addArmArmour(rig,gold); addHelmet(rig,'gilgamesh',{main:gold,trim:rig.trimMat,cloth:red});
     const sw=makeSword({len:1.15,width:0.11,gold:0xffd166,blade:0xfff2c0,glow:0xffc861,glowI:0.9,grip:0x6a2a12});
     sw.position.set(0,0.14,0.03); sw.rotation.set(0,0,0.14);
     rig.handR.add(sw); rig.weapon=sw;
   }
 
   if(id==='alexander'){
-    const bronze=mkMat(0xb0803e,{rough:0.28,metal:1,em:0x2a1400,emi:0.3});
+    const bronze=mkMat(0xbb8a46,{rough:0.3,metal:1,em:0x2a1400,emi:0.28,map:T.metalTex});
     const leather=mkMat(0x3a2418,{rough:0.85,metal:0.1});
-    const red=mkMat(0xa01f2a,{rough:0.8,metal:0.05,side:THREE.DoubleSide,em:0x2a0505,emi:0.4});
+    const red=mkMat(0xb02632,{rough:0.82,metal:0.05,side:THREE.DoubleSide,em:0x2a0505,emi:0.35,map:T.clothTex});
     rig.bodyMat=leather; rig.armorMat=bronze; rig.trimMat=mkMat(0xd8a13a,{rough:0.28,metal:1}); rig.maskMat=mkMat(0x8a5a2a,{rough:0.3,metal:1}); rig.clothMat=red;
     rig.skinMat=mkMat(0xe8c6a8,{rough:0.78});
     addLimb(rig);
@@ -1305,6 +1377,7 @@ function buildHero(id){
       cl.position.set(Math.sin(a)*0.085,0.10,Math.cos(a)*0.055); cl.rotation.set(Math.cos(a)*0.6,0,-Math.sin(a)*0.6); rig.head.add(cl); }
     const beard=sph(0.07,hair,12); beard.scale.set(1,0.65,0.62); beard.position.set(0,-0.075,0.05); rig.head.add(beard); P.push(beard);
     [-1,1].forEach(sx=>{ const e=sph(0.019,mkMat(0xff9a5a,{em:0xff7a3a,emi:2.6}),8); e.position.set(sx*0.044,0.015,0.098); rig.head.add(e); });
+    addArmArmour(rig,bronze); addHelmet(rig,'alexander',{main:bronze,trim:rig.trimMat,cloth:hair});
     const sw=makeSword({len:1.3,width:0.14,gold:0xd8a13a,blade:0xc8b8a0,glow:0xff9a5a,glowI:0.7,grip:0x4a2410});
     sw.position.set(0,0.14,0.03); sw.rotation.set(0,0,0.14);
     rig.handR.add(sw); rig.weapon=sw;
@@ -1322,8 +1395,8 @@ function buildHero(id){
 /* ---------------- the player's mage (act one body) ---------------- */
 function buildMage(){
   const rig=buildRig();
-  const coat=mkMat(0x1e2740,{rough:0.82,metal:0.08});
-  const coat2=mkMat(0x2d3856,{rough:0.82,metal:0.08});
+  const coat=mkMat(0x26304c,{rough:0.85,metal:0.08,map:T.clothTex});
+  const coat2=mkMat(0x33405f,{rough:0.85,metal:0.08,map:T.clothTex});
   const leather=mkMat(0x3a2a20,{rough:0.9,metal:0.05});
   const silver=mkMat(0xc2cee0,{rough:0.28,metal:1});
   rig.bodyMat=coat; rig.armorMat=leather; rig.trimMat=silver; rig.maskMat=mkMat(0x3a4258,{rough:0.45,metal:0.8}); rig.clothMat=coat2; rig.skinMat=mkMat(0xe8c6a8,{rough:0.78});
@@ -2680,7 +2753,8 @@ function runDev(k){
     player.rig.root.visible=false;
     window.__pose=['saber','gilgamesh','alexander'].map((id,i)=>{
       const h=createHeroActor(id); h.pos.set((i-1)*1.35,0,10); h.yaw=Math.PI; return h; });
-    GAME.mode='pose'; camera.position.set(0,1.45,6.1); camera.lookAt(0,1.0,10); return; }
+    GAME.mode='pose'; camera.position.set(0,1.45,6.1); camera.lookAt(0,1.0,10);
+    return; }
   if(k==='battle'){ startGame();
     GAME.flags={note:true,dust:true,relic:'saber',circle:true,offered:true,summoned:true};
     GAME.heroId='saber'; player.pos.set(0,0,6);
