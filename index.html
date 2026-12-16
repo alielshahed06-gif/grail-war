@@ -239,7 +239,7 @@
     <div class="tb" id="tbAtk">⚔</div>
   </div>
 </div>
-<div id="stamp">build 261216-2328</div>
+<div id="stamp">build 261216-2331</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -290,7 +290,7 @@ const GPU = (()=>{ try{
   }catch(e){ return ''; } })();
 const _forceQ = new URLSearchParams(location.search).get('q');
 const WEAK = _forceQ ? _forceQ==='low' : /intel|swiftshader|software|llvmpipe|mali|adreno|powervr|videocore/i.test(GPU);
-let PIX_CAP = WEAK ? 1.0 : 1.25;
+let PIX_CAP = WEAK ? 1.0 : Math.min(devicePixelRatio, 2);
 
 const renderer = new THREE.WebGLRenderer({canvas, antialias:!WEAK, powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,PIX_CAP));
@@ -387,11 +387,13 @@ window.applyLowTier = applyLowTier;
 const keys = Object.create(null);
 const input = {mx:0, atk:false, ult:false, dash:false, interact:false, escape:false, joyX:0, joyY:0, tAtk:false};
 addEventListener('keydown', e=>{
-  if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyE','KeyJ','KeyQ'].includes(e.code)) e.preventDefault();
+  if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyE','KeyJ','KeyQ','KeyR','KeyV'].includes(e.code)) e.preventDefault();
   if(keys[e.code]) return;
   keys[e.code]=true;
   if(e.code==='KeyE') input.interact=true;
-  if(e.code==='KeyQ') input.ult=true;
+  if(e.code==='KeyR') input.atk=true;      // attack on R, every press, mouse stays the camera
+  if(e.code==='KeyV') input.ult=true;
+  if(e.code==='KeyQ') toggleControl();     // hero / master, in or out of battle
   if(e.code==='KeyJ') toggleJournal();
   if(e.code==='ShiftLeft'||e.code==='ShiftRight') input.dash=true;
   if(e.code==='KeyF'){ document.getElementById('perf').classList.toggle('hide'); }
@@ -404,9 +406,7 @@ let downPt=null;
 canvas.addEventListener('mousedown', e=>{ if(e.button===0){ downPt={x:e.clientX,y:e.clientY}; clickAdvance(); } });
 canvas.addEventListener('mouseup', e=>{
   if(e.button!==0 || !downPt) return;
-  const moved=Math.hypot(e.clientX-downPt.x, e.clientY-downPt.y);
-  downPt=null;
-  if(moved<7) input.atk=true;
+  downPt=null;   // the mouse is the camera only; attacking is R
 });
 canvas.addEventListener('contextmenu', e=>e.preventDefault());
 addEventListener('mousemove', e=>{ input.mx += (e.movementX||0); });
@@ -2027,9 +2027,11 @@ function addInteract(o){ interactables.push(o); return o; }
 let nearestInteract=null;
 
 /* ---------------- player ---------------- */
+let mageActor=null;
 function spawnPlayer(){
   const rig=buildMage();
   player=makeActor(rig,'player');
+  mageActor=player;
   player.pos.set(0,0,17);
   player.yaw=0;
   player.speed=6.6;   // he asked for speed twice; keep the run cadence matched below
@@ -3055,11 +3057,23 @@ function loop(){
     // only decide after ~3 s of visible frames, so a throttled or background tab
     // can never trigger the downgrade
     if(!window.__quality.lowApplied && !window.__quality.weak && perfWins>=6 &&
-       document.visibilityState==='visible' && fps<50) applyLowTier();
+       document.visibilityState==='visible' && fps<32) applyLowTier();
     perfAcc=0; perfFrames=0;
   }
 }
 loop();
+
+/* Q: switch between playing the hero and playing the master, anywhere */
+function toggleControl(){
+  if(typeof BATTLE!=='undefined' && BATTLE && BATTLE.active){
+    chooseBattleMode(BATTLE.mode==='hero' ? 'watch' : 'hero'); return;
+  }
+  if(!heroActor || !heroActor.alive){ centerMsg('مفيش بطل مستدعى', 900); return; }
+  if(!mageActor){ centerMsg('مفيش مستدعي', 900); return; }
+  player = (player===heroActor) ? mageActor : heroActor;
+  camState.yaw = player.yaw;
+  centerMsg(player===heroActor ? 'انت البطل' : 'انت المستدعي', 900);
+}
 
 /* dev harness: ?dev=start|relic|battle|summon */
 function runDev(k){
@@ -3264,7 +3278,7 @@ if(dev) setTimeout(()=>{ try{ runDev(dev); if(qs.get('t')) window.__sim(parseFlo
 
 // expose a few handles for automated checks
 window.__booted=true;
-window.__api={ startGame, chooseBattleMode, GAME, HEROES, get player(){return player;}, get hero(){return heroActor;},
+window.__api={ startGame, chooseBattleMode, toggleControl, GAME, HEROES, get player(){return player;}, get hero(){return heroActor;},
   get battle(){return BATTLE;}, get rivals(){return rivals;},
   step, camState, colliders, CIRCLE, keys, applyLowTier };
 </script>
