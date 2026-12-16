@@ -239,7 +239,7 @@
     <div class="tb" id="tbAtk">⚔</div>
   </div>
 </div>
-<div id="stamp">build 261216-2318</div>
+<div id="stamp">build 261216-2324</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -297,13 +297,13 @@ renderer.setPixelRatio(Math.min(devicePixelRatio,PIX_CAP));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.32;
+renderer.toneMappingExposure = 1.34;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = WEAK ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 window.__quality={gpu:GPU, weak:WEAK, pixelRatio:renderer.getPixelRatio(), shadowType:WEAK?'PCF':'PCFSoft', aa:!WEAK};
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x141c30, 0.016);
+scene.fog = new THREE.FogExp2(0x1b1a20, 0.0105);
 const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 500);
 camera.position.set(0, 8, 16);
 
@@ -325,10 +325,10 @@ addEventListener('resize', ()=>{
 });
 
 /* lights */
-const hemi = new THREE.HemisphereLight(0x9db8e8, 0x3a2a20, 1.45);
+const hemi = new THREE.HemisphereLight(0x8894a8, 0x3f2c1e, 1.15);
 scene.add(hemi);
-const moon = new THREE.DirectionalLight(0xd6e4ff, 3.4);
-moon.position.set(-38, 46, -26);
+const moon = new THREE.DirectionalLight(0xffd2a0, 2.6);
+moon.position.set(-34, 42, 30);
 moon.castShadow = true;
 moon.shadow.mapSize.set(WEAK?512:1024, WEAK?512:1024);
 const sc = moon.shadow.camera;
@@ -593,12 +593,12 @@ T.smoke = tex(128,128,(g,w,h)=>{
 T.smoke.wrapS=T.smoke.wrapT=THREE.ClampToEdgeWrapping;
 
 const M = {
-  floor: new THREE.MeshStandardMaterial({map:T.floor, roughness:0.94, metalness:0.05, bumpMap:T.floor, bumpScale:0.35, color:0xb8b0a4}),
-  wall: new THREE.MeshStandardMaterial({map:T.wall, roughness:0.95, metalness:0.03, bumpMap:T.wall, bumpScale:0.3, color:0x8f95a4}),
-  roof: new THREE.MeshStandardMaterial({map:T.roof, roughness:0.85, metalness:0.08, color:0x8a90a4}),
+  floor: new THREE.MeshStandardMaterial({map:T.floor, roughness:0.94, metalness:0.05, bumpMap:T.floor, bumpScale:0.35, color:0xa89a88}),
+  wall: new THREE.MeshStandardMaterial({map:T.wall, roughness:0.95, metalness:0.03, bumpMap:T.wall, bumpScale:0.3, color:0xb0a693}),
+  roof: new THREE.MeshStandardMaterial({map:T.roof, roughness:0.85, metalness:0.08, color:0x9d8a76}),
   wood: new THREE.MeshStandardMaterial({map:T.wood, roughness:0.9, metalness:0.02, color:0xa08e7c}),
-  stone: new THREE.MeshStandardMaterial({color:0x777069, roughness:0.9, metalness:0.05}),
-  stoneDark: new THREE.MeshStandardMaterial({color:0x3a3a40, roughness:0.95, metalness:0.05}),
+  stone: new THREE.MeshStandardMaterial({color:0x8d8172, roughness:0.9, metalness:0.05}),
+  stoneDark: new THREE.MeshStandardMaterial({color:0x352e27, roughness:0.95, metalness:0.05}),
   gold: new THREE.MeshStandardMaterial({color:0xd9b45c, roughness:0.28, metalness:1.0}),
   goldGlow: new THREE.MeshStandardMaterial({color:0xffd98a, emissive:0xffb347, emissiveIntensity:2.4, roughness:0.4, metalness:0.6}),
   window: new THREE.MeshStandardMaterial({color:0xffd9a0, emissive:0xffa84a, emissiveIntensity:1.9, roughness:0.6}),
@@ -619,7 +619,8 @@ const M = {
    ============================================================ */
 const world = new THREE.Group(); scene.add(world);
 const updaters = [];   // fn(dt, t)
-const colliders = [];  // {x,z,r}  cylinders for movement blocking
+const colliders = [];  // {x,z,r} cylinders and {x,z,hw,hd,ry} boxes for movement blocking
+const platforms = [];  // raised surfaces the player stands on: {x,z,hw,hd,ry,y} or {x,z,r,y}
 
 function box(w,h,d,mat,x,y,z,ry=0,parent=world){
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
@@ -688,9 +689,11 @@ function plane(w,h,mat,x,y,z,rx=0,ry=0,parent=world){
   g.rotation.x=-Math.PI/2; g.receiveShadow=true; world.add(g);
 
   // plaza disc (raised, carved)
-  const disc=cyl(11.6,12,0.18,M.stone,0,0.09,0,64);
+  const plazaMat=M.floor.clone(); plazaMat.color=new THREE.Color(0x8b8072);
+  const disc=cyl(11.6,12,0.18,plazaMat,0,0.09,0,64);
+  platforms.push({x:0,z:0,r:11.6,y:0.18});
   disc.receiveShadow=true;
-  const inner=cyl(9.4,9.4,0.04,M.stoneDark,0,0.2,0,48); inner.receiveShadow=true;
+  const inner=cyl(9.4,9.4,0.04,M.stone,0,0.2,0,48); inner.receiveShadow=true;
   const step=new THREE.Mesh(new THREE.TorusGeometry(11.7,0.3,8,64), M.stoneDark);
   step.rotation.x=Math.PI/2; step.position.y=0.2; world.add(step);
   for(let i=0;i<4;i++){
@@ -774,6 +777,8 @@ const circleRunes=[];
   for(let i=0;i<3;i++){
     const w=26-i*2.2, d=16-i*1.4;
     box(w,0.5,d,M.stone,0,0.25+i*0.5,0,0,g);
+    // the steps are meant to be climbed, so they carry the player instead of blocking him
+    platforms.push({x:0,z:-42,hw:w/2,hd:d/2,ry:0,y:0.5+i*0.5});
   }
   // floor tiles
   const fl=box(22,0.1,13,M.floor,0,1.6,0,0,g); fl.receiveShadow=true;
@@ -1215,9 +1220,14 @@ function makeSword(o={}){
     w.position.set(sx*W*1.9,0.06,0); w.rotation.z=sx*1.1; g.add(w); }); }
   const grip=cylm(0.035,0.032,0.24,mkMat(o.grip||0x2a1b2a,{rough:0.85}),8); grip.position.y=-0.16; g.add(grip);
   const pommel=sph(0.055, goldMat, 10); pommel.position.y=-0.3; g.add(pommel);
-  const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:T.glow, color:o.glow||0x9fd8ff, transparent:true,
-    blending:THREE.AdditiveBlending, depthWrite:false, opacity:0.5}));
-  gl.scale.set(0.5, L*1.9, 1); gl.position.y=L*0.5; g.add(gl);
+  // the glow is a flat sheet lying along the blade, not a camera-facing sprite:
+  // a sprite always stands upright, which read as a beam shooting up off the sword
+  const glowMat=new THREE.MeshBasicMaterial({map:T.glow, color:o.glow||0x9fd8ff, transparent:true,
+    blending:THREE.AdditiveBlending, depthWrite:false, opacity:0.55, side:THREE.DoubleSide});
+  for(let k=0;k<2;k++){
+    const gl=new THREE.Mesh(new THREE.PlaneGeometry(W*3.6, L*1.06), glowMat);
+    gl.position.set(0, L*0.5, 0); gl.rotation.y=k*Math.PI/2; g.add(gl);
+  }
   g.userData.bladeLen=L;
   return g;
 }
@@ -1722,6 +1732,17 @@ function makeActor(rig, kind){
     hp:100, maxHp:100, atk:12, speed:5.2, range:2.8,
     alive:true, invuln:0, attackHit:false
   };
+  // lift the character out of pure black: a little self-illumination on its own
+  // colours, so it stays readable in the darkest part of the map
+  rig.root.traverse(o=>{
+    if(!o.isMesh || !o.material) return;
+    const ms=Array.isArray(o.material)?o.material:[o.material];
+    ms.forEach(m=>{ if(m && m.emissive && !m.userData.lifted){
+      m.userData.lifted=true;
+      const base = new THREE.Color(m.color!==undefined?m.color:0xffffff);
+      m.emissive.copy(base).multiplyScalar(0.07);
+    }});
+  });
   scene.add(rig.root);
   return a;
 }
@@ -1960,9 +1981,13 @@ function spawnPlayer(){
   player=makeActor(rig,'player');
   player.pos.set(0,0,17);
   player.yaw=0;
-  player.speed=4.6;
+  player.speed=6.6;   // he asked for speed twice; keep the run cadence matched below
   player.maxHp=100; player.hp=100;
   player.rig.root.scale.setScalar(1.0);
+  // a warm light on the player: he must always be able to read his own character
+  const torch=new THREE.PointLight(0xffb070, 13, 14, 2);
+  torch.position.set(0,1.75,0.2);
+  player.rig.root.add(torch);
   setObjective('findNote');
   GAME.mode='explore';
 }
@@ -1971,6 +1996,21 @@ function angleLerp(a,b,f){
   let d=((b-a+Math.PI)%(Math.PI*2))-Math.PI;
   if(d<-Math.PI) d+=Math.PI*2;
   return a+d*f;
+}
+
+function groundHeight(x,z){
+  let y=0;
+  for(const p of platforms){
+    if(p.r!==undefined){
+      if(Math.hypot(x-p.x,z-p.z)<=p.r && p.y>y) y=p.y;
+    } else {
+      const cos=Math.cos(p.ry||0), sin=Math.sin(p.ry||0);
+      const lx=x-p.x, lz=z-p.z;
+      const rx=lx*cos+lz*sin, rz=-lx*sin+lz*cos;
+      if(Math.abs(rx)<=p.hw && Math.abs(rz)<=p.hd && p.y>y) y=p.y;
+    }
+  }
+  return y;
 }
 
 function resolveCollisions(a){
@@ -2052,9 +2092,13 @@ function updatePlayer(dt,t){
   a.groundSpeed = move;
   if(move>0.05){
     moveWithCollision(a, dir.x*move*dt, dir.z*move*dt);
-    a.runPhase += dt*(6.2+move*0.55);
+    a.runPhase += dt*(6.6+move*0.62);
     setState(a,'run');
   } else if(!busy){ setState(a,'idle'); }
+
+  // stand on raised surfaces (plaza, shrine steps) instead of sinking into them
+  const gy=groundHeight(a.pos.x,a.pos.z);
+  a.pos.y += (gy-a.pos.y)*Math.min(1,14*dt);
 
   // camera follow
   const tx=a.pos.x, ty=a.pos.y+1.55, tz=a.pos.z;
