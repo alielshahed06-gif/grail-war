@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-0006</div>
+<div id="stamp">build 261217-0011</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -1816,6 +1816,17 @@ function applyPose(a, T2, dt, t){
 
 /* ---------------- actors ---------------- */
 let ACTOR_SEQ=0;
+const TOON_RAMP=(()=>{ const px=[]; [70,140,215,255].forEach(v=>{ px.push(v,v,v,255); }); const t=new THREE.DataTexture(new Uint8Array(px),4,1,THREE.RGBAFormat); t.minFilter=THREE.NearestFilter; t.magFilter=THREE.NearestFilter; t.generateMipmaps=false; t.needsUpdate=true; return t; })();
+function toonify(rig, outline){
+  const meshes=[];
+  rig.root.traverse(o=>{ if(o.isMesh && o.material && o.material.color) meshes.push(o); });
+  for(const o of meshes){
+    const old=o.material;
+    const m=new THREE.MeshToonMaterial({ color:old.color.clone(), map:old.map||null, gradientMap:TOON_RAMP, transparent:old.transparent, opacity:old.opacity, side:old.side, emissive:old.emissive?old.emissive.clone():0x000000, emissiveIntensity:old.emissiveIntensity||1 });
+    if(outline){ if(!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const rr=o.geometry.boundingSphere?o.geometry.boundingSphere.radius:1; let anc=o, sword=false; while(anc){ if(anc.userData && anc.userData.bladeLen){ sword=true; break; } anc=anc.parent; } if(rr>0.16 && !sword){ const om=new THREE.MeshBasicMaterial({color:0x0a0a12, side:THREE.BackSide}); const shell=new THREE.Mesh(o.geometry, om); shell.scale.setScalar(1.028); o.add(shell); } }
+    if(outline){ const om=new THREE.MeshBasicMaterial({color:0x0a0a12, side:THREE.BackSide}); const shell=new THREE.Mesh(o.geometry, om); shell.scale.setScalar(1.055); o.add(shell); }
+  }
+}
 function makeActor(rig, kind){
   const a={
     id:++ACTOR_SEQ, rig, kind, pos:new THREE.Vector3(), yaw:0, vel:new THREE.Vector3(),
@@ -1834,6 +1845,7 @@ function makeActor(rig, kind){
       m.emissive.copy(base).multiplyScalar(0.07);
     }});
   });
+  toonify(rig, kind==="player");
   scene.add(rig.root);
   return a;
 }
