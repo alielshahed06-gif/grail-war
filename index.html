@@ -334,7 +334,7 @@ scene.add(fill);
 
 /* input */
 const keys = Object.create(null);
-const input = {mx:0, atk:false, ult:false, dash:false, interact:false, joyX:0, joyY:0, tAtk:false};
+const input = {mx:0, atk:false, ult:false, dash:false, interact:false, escape:false, joyX:0, joyY:0, tAtk:false};
 addEventListener('keydown', e=>{
   if(['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyE','KeyJ','KeyQ'].includes(e.code)) e.preventDefault();
   if(keys[e.code]) return;
@@ -344,6 +344,7 @@ addEventListener('keydown', e=>{
   if(e.code==='KeyJ') toggleJournal();
   if(e.code==='ShiftLeft'||e.code==='ShiftRight') input.dash=true;
   if(e.code==='KeyF'){ document.getElementById('perf').classList.toggle('hide'); }
+  if(e.code==='Escape'){ input.escape=true; }
 });
 addEventListener('keyup', e=>{ keys[e.code]=false; });
 addEventListener('blur', ()=>{ for(const k in keys) keys[k]=false; });
@@ -1134,7 +1135,9 @@ function waveCape(cape,t,amt=0.09,wind=1){
 /* ---------------- humanoid rig ---------------- */
 function buildRig(){
   const root=new THREE.Group();
-  const hips=new THREE.Group(); hips.position.y=0.95; root.add(hips);
+  // the body is modelled facing +Z; this flips it so the rig's forward is -Z like the rest of the game
+  const flip=new THREE.Group(); flip.rotation.y=Math.PI; root.add(flip);
+  const hips=new THREE.Group(); hips.position.y=0.95; flip.add(hips);
   const torso=new THREE.Group(); hips.add(torso);
   const chest=new THREE.Group(); chest.position.y=0.22; torso.add(chest);
   const neck=new THREE.Group(); neck.position.y=0.30; chest.add(neck);
@@ -1859,28 +1862,44 @@ function moveWithCollision(a, dx, dz){
 function updatePlayer(dt,t){
   if(!player) return;
   const a=player;
-  // gather input
-  let ix=0, iz=0;
-  if(keys['KeyW']||keys['ArrowUp']) iz-=1;
-  if(keys['KeyS']||keys['ArrowDown']) iz+=1;
-  if(keys['KeyA']||keys['ArrowLeft']) ix-=1;
-  if(keys['KeyD']||keys['ArrowRight']) ix+=1;
-  if(Math.abs(input.joyX)>0.12||Math.abs(input.joyY)>0.12){ ix+=input.joyX; iz+=input.joyY; }
-  const len=Math.hypot(ix,iz);
-  if(len>1){ ix/=len; iz/=len; }
-  const fwd=new THREE.Vector3(-Math.sin(camState.yaw),0,-Math.cos(camState.yaw));
-  const right=new THREE.Vector3(Math.cos(camState.yaw),0,-Math.sin(camState.yaw));
-  const dir=new THREE.Vector3().addScaledVector(fwd,-iz).addScaledVector(right,ix);
-  const mag=Math.min(1, dir.length());
-  if(mag>0.001) dir.normalize();
-
+  // gather input. arrow keys steer the character (turn left/right, walk forward/back);
+  // WASD and the touch stick stay camera-relative.
+  const arrows = !!(keys['ArrowLeft']||keys['ArrowRight']||keys['ArrowUp']||keys['ArrowDown']);
   const busy = (a.state==='atk'||a.state==='ult'||a.state==='hurt'||a.state==='dash'||a.state==='dead');
   const spd = (keys['ShiftLeft']||keys['ShiftRight']) ? a.speed*1.65 : a.speed;
+  let dir=new THREE.Vector3(), mag=0;
+
+  if(arrows){
+    if(keys['ArrowLeft']) a.yaw += 2.3*dt;
+    if(keys['ArrowRight']) a.yaw -= 2.3*dt;
+    const f = (keys['ArrowUp']?1:0) - (keys['ArrowDown']?1:0);
+    dir.set(-Math.sin(a.yaw),0,-Math.cos(a.yaw));
+    if(f<0) dir.multiplyScalar(-1);
+    mag = Math.abs(f);
+    camState.yaw = angleLerp(camState.yaw, a.yaw, 1-Math.exp(-5*dt));
+  } else {
+    let ix=0, iz=0;
+    if(keys['KeyW']) iz-=1;
+    if(keys['KeyS']) iz+=1;
+    if(keys['KeyA']) ix-=1;
+    if(keys['KeyD']) ix+=1;
+    if(Math.abs(input.joyX)>0.12||Math.abs(input.joyY)>0.12){ ix+=input.joyX; iz+=input.joyY; }
+    const len=Math.hypot(ix,iz);
+    if(len>1){ ix/=len; iz/=len; }
+    const fwd=new THREE.Vector3(-Math.sin(camState.yaw),0,-Math.cos(camState.yaw));
+    const right=new THREE.Vector3(Math.cos(camState.yaw),0,-Math.sin(camState.yaw));
+    dir.addScaledVector(fwd,-iz).addScaledVector(right,ix);
+    mag=Math.min(1, dir.length());
+    if(mag>0.001){
+      dir.normalize();
+      a.yaw=angleLerp(a.yaw, Math.atan2(-dir.x,-dir.z), 1-Math.exp(-14*dt));
+    }
+  }
+
   const move = busy ? 0 : spd*mag;
   a.groundSpeed = move;
   if(move>0.05){
     moveWithCollision(a, dir.x*move*dt, dir.z*move*dt);
-    a.yaw=angleLerp(a.yaw, Math.atan2(-dir.x,-dir.z), 1-Math.exp(-14*dt));
     a.runPhase += dt*(6.2+move*0.55);
     setState(a,'run');
   } else if(!busy){ setState(a,'idle'); }
@@ -2629,23 +2648,34 @@ function toggleBattleMode(){
 function controlHero(dt,t){
   const a=heroActor;
   a.atkCd=Math.max(0,(a.atkCd||0)-dt);
-  let ix=0, iz=0;
-  if(keys['KeyW']||keys['ArrowUp']) iz-=1;
-  if(keys['KeyS']||keys['ArrowDown']) iz+=1;
-  if(keys['KeyA']||keys['ArrowLeft']) ix-=1;
-  if(keys['KeyD']||keys['ArrowRight']) ix+=1;
-  if(Math.abs(input.joyX)>0.12||Math.abs(input.joyY)>0.12){ ix+=input.joyX; iz+=input.joyY; }
-  const len=Math.hypot(ix,iz); if(len>1){ ix/=len; iz/=len; }
-  const fwd=new THREE.Vector3(-Math.sin(camState.yaw),0,-Math.cos(camState.yaw));
-  const right=new THREE.Vector3(Math.cos(camState.yaw),0,-Math.sin(camState.yaw));
-  const dir=new THREE.Vector3().addScaledVector(fwd,-iz).addScaledVector(right,ix);
-  const mag=Math.min(1,dir.length());
-  if(mag>0.001) dir.normalize();
+  const arrows = !!(keys['ArrowLeft']||keys['ArrowRight']||keys['ArrowUp']||keys['ArrowDown']);
   const busy=(a.state==='atk'||a.state==='ult'||a.state==='hurt'||a.state==='dash');
+  const dir=new THREE.Vector3(); let mag=0;
+  if(arrows){
+    if(keys['ArrowLeft']) a.yaw += 2.3*dt;
+    if(keys['ArrowRight']) a.yaw -= 2.3*dt;
+    const f=(keys['ArrowUp']?1:0)-(keys['ArrowDown']?1:0);
+    dir.set(-Math.sin(a.yaw),0,-Math.cos(a.yaw));
+    if(f<0) dir.multiplyScalar(-1);
+    mag=Math.abs(f);
+    camState.yaw=angleLerp(camState.yaw, a.yaw, 1-Math.exp(-5*dt));
+  } else {
+    let ix=0, iz=0;
+    if(keys['KeyW']) iz-=1;
+    if(keys['KeyS']) iz+=1;
+    if(keys['KeyA']) ix-=1;
+    if(keys['KeyD']) ix+=1;
+    if(Math.abs(input.joyX)>0.12||Math.abs(input.joyY)>0.12){ ix+=input.joyX; iz+=input.joyY; }
+    const len=Math.hypot(ix,iz); if(len>1){ ix/=len; iz/=len; }
+    const fwd=new THREE.Vector3(-Math.sin(camState.yaw),0,-Math.cos(camState.yaw));
+    const right=new THREE.Vector3(Math.cos(camState.yaw),0,-Math.sin(camState.yaw));
+    dir.addScaledVector(fwd,-iz).addScaledVector(right,ix);
+    mag=Math.min(1,dir.length());
+    if(mag>0.001){ dir.normalize(); a.yaw=angleLerp(a.yaw, Math.atan2(-dir.x,-dir.z), 1-Math.exp(-14*dt)); }
+  }
   if(!busy && mag>0.05){
     const spd=a.speed;
-    moveWithCollision(a, dir.x*spd*dt, dir.z*spd*dt);
-    a.yaw=angleLerp(a.yaw, Math.atan2(-dir.x,-dir.z), 1-Math.exp(-14*dt));
+    moveWithCollision(a, dir.x*spd*mag*dt, dir.z*spd*mag*dt);
     a.groundSpeed=spd; a.runPhase+=dt*(6+spd*0.5); setState(a,'run');
   } else if(!busy){ a.groundSpeed=0; setState(a,'idle'); }
 
@@ -2730,7 +2760,13 @@ function step(dt){
   if(input.interact){
     input.interact=false;
     if(GAME.mode==='dialogue'){ advanceDlg(); }
+    else if(GAME.mode==='journal'){ show($('journal'),false); GAME.mode='explore'; }
     else if(GAME.mode==='explore' && nearestInteract){ nearestInteract.onInteract(); }
+  }
+  if(input.escape){
+    input.escape=false;
+    if(GAME.mode==='journal'){ show($('journal'),false); GAME.mode='explore'; }
+    else if(GAME.mode==='dialogue'){ advanceDlg(); }
   }
   input.atk=false; input.dash=false; input.ult=false;
 
@@ -2750,7 +2786,11 @@ function diag(fps,info){
 function loop(){
   requestAnimationFrame(loop);
   const dt=Math.min(0.05, clock.getDelta());
-  step(dt);
+  try{ step(dt); }catch(e){
+    const d=$('err'); if(d){ d.style.display='block';
+      d.textContent='خطأ: '+(e&&e.message)+'\n'+((e&&e.stack)||'').split('\n').slice(0,3).join('\n'); }
+    console.error(e);
+  }
   renderer.render(scene,camera);
   perfAcc+=dt; perfFrames++;
   if(perfAcc>0.5){
