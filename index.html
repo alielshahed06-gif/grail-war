@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-1430</div>
+<div id="stamp">build 261217-1445</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -2080,6 +2080,20 @@ function moveWithCollision(a, dx, dz){
   }
 }
 
+// the direction the camera is actually looking, taken from where it really is.
+// Input has to follow what the player sees, not a stored yaw that a cutscene or a
+// character switch may have left pointing somewhere else.
+function camAzimuth(){
+  const dx=camera.position.x-camState.target.x, dz=camera.position.z-camState.target.z;
+  if(Math.abs(dx)+Math.abs(dz)<0.001) return camState.yaw;
+  const real=Math.atan2(dx,dz);
+  let d=real-camState.yaw;
+  while(d>Math.PI) d-=Math.PI*2;
+  while(d<-Math.PI) d+=Math.PI*2;
+  // only correct a real mismatch (cutscene, switch, camera shoved by a collider).
+  // The ordinary follow lag is left alone, so strafing cannot slowly spiral.
+  return Math.abs(d)>0.35 ? real : camState.yaw;
+}
 function updatePlayer(dt,t){
   if(!player) return;
   const a=player;
@@ -2105,8 +2119,9 @@ function updatePlayer(dt,t){
   const len=Math.hypot(ix,iz);
   if(len>1){ ix/=len; iz/=len; }
   if(ix||iz){
-    const fwd=new THREE.Vector3(-Math.sin(camState.yaw),0,-Math.cos(camState.yaw));
-    const right=new THREE.Vector3(Math.cos(camState.yaw),0,-Math.sin(camState.yaw));
+    const az=camAzimuth();
+    const fwd=new THREE.Vector3(-Math.sin(az),0,-Math.cos(az));
+    const right=new THREE.Vector3(Math.cos(az),0,-Math.sin(az));
     dir.addScaledVector(fwd,-iz).addScaledVector(right,ix);
   }
   let mag=Math.min(1, dir.length());
@@ -2422,6 +2437,9 @@ function updateCutscene(dt){
   if(cutscene.t>3.4 && GAME.mode==='cutscene'){
     // safety: never leave the player stuck
     GAME.mode='explore';
+    // the cutscene parked the camera on its own orbit; movement is relative to the
+    // camera, so the stored yaw has to match where the camera really is
+    camState.yaw=Math.atan2(camera.position.x-camState.target.x, camera.position.z-camState.target.z);
   }
 }
 
@@ -2935,8 +2953,9 @@ function controlHero(dt,t){
   if(Math.abs(input.joyX)>0.12||Math.abs(input.joyY)>0.12){ ix+=input.joyX; iz+=input.joyY; }
   const len=Math.hypot(ix,iz); if(len>1){ ix/=len; iz/=len; }
   if(ix||iz){
-    const fwd=new THREE.Vector3(-Math.sin(camState.yaw),0,-Math.cos(camState.yaw));
-    const right=new THREE.Vector3(Math.cos(camState.yaw),0,-Math.sin(camState.yaw));
+    const az=camAzimuth();
+    const fwd=new THREE.Vector3(-Math.sin(az),0,-Math.cos(az));
+    const right=new THREE.Vector3(Math.cos(az),0,-Math.sin(az));
     dir.addScaledVector(fwd,-iz).addScaledVector(right,ix);
   }
   let mag=Math.min(1,dir.length());
@@ -3267,7 +3286,13 @@ function toggleControl(){
   if(!heroActor || !heroActor.alive){ centerMsg('مفيش بطل مستدعى', 900); return; }
   if(!mageActor){ centerMsg('مفيش مستدعي', 900); return; }
   player = (player===heroActor) ? mageActor : heroActor;
+  // put the camera straight behind whoever is now being driven: a fly-over from the
+  // old character leaves forward pointing at the camera for a second, which reads as
+  // inverted controls
   camState.yaw = player.yaw;
+  camState.target.set(player.pos.x, player.pos.y+1.55, player.pos.z);
+  { const ch=Math.cos(camState.pitch)*camState.dist*(camera.aspect<1?1.34:1), cy=Math.sin(camState.pitch)*camState.dist*(camera.aspect<1?1.34:1);
+    camera.position.set(camState.target.x+Math.sin(camState.yaw)*ch, camState.target.y+cy+0.55, camState.target.z+Math.cos(camState.yaw)*ch); }
   centerMsg(player===heroActor ? 'انت البطل' : 'انت المستدعي', 900);
 }
 
@@ -3293,6 +3318,51 @@ function runDev(k){
   if(k==='mon'){ startGame(); GAME.mode='explore'; player.pos.set(0,0,17); camState.dist=6.0; camState.pitch=0.16;
     for(let i=0;i<3;i++) spawnMonster(-1.6+i*1.6, 8.5, 1);
     for(let i=0;i<90;i++) step(1/60);
+    return; }
+  if(k==='screen'){ startGame(); GAME.mode='explore'; camState.dist=6.0; camState.pitch=0.20;
+    const proj=()=>{ const v=player.pos.clone(); v.y+=1.0; v.project(camera);
+      return [(v.x*0.5+0.5)*innerWidth, (1-(v.y*0.5+0.5))*innerHeight]; };
+    const out=[]; keys['KeyW']=true;
+    for(let i=0;i<40;i++) step(1/60);
+    const a0=proj(), p0=player.pos.clone();
+    for(let i=0;i<40;i++) step(1/60);
+    const a1=proj(), p1=player.pos.clone();
+    out.push('W: screen '+a0.map(v=>v.toFixed(0))+' -> '+a1.map(v=>v.toFixed(0))+' world dz '+(p1.z-p0.z).toFixed(2));
+    keys['KeyW']=false;
+    keys['KeyS']=true;
+    for(let i=0;i<40;i++) step(1/60);
+    const b0=proj(), q0=player.pos.clone();
+    for(let i=0;i<40;i++) step(1/60);
+    const b1=proj(), q1=player.pos.clone();
+    out.push('S: screen '+b0.map(v=>v.toFixed(0))+' -> '+b1.map(v=>v.toFixed(0))+' world dz '+(q1.z-q0.z).toFixed(2));
+    keys['KeyS']=false;
+    document.getElementById('stamp').textContent=out.join(' || ');
+    return; }
+  if(k==='sumtest'){ startGame(); GAME.flags={note:true,dust:true,relic:'saber',circle:true,offered:false,summoned:false};
+    GAME.heroId='saber'; player.pos.set(0,0,4); CIRCLE.active=true; CIRCLE.runeDisc.material.opacity=1;
+    circleRunes.forEach(r=>r.material.opacity=0.9); startSummon();
+    setTimeout(()=>{
+      const out=[];
+      out.push('mode '+GAME.mode);
+      if(typeof closeDlg==='function'){ try{ closeDlg(); }catch(e){} }
+      GAME.mode='explore';
+      keys['KeyW']=true; for(let i=0;i<90;i++) step(1/60); keys['KeyW']=false;
+      out.push('mage z='+mageActor.pos.z.toFixed(1)+' hero z='+(heroActor?heroActor.pos.z.toFixed(1):'-'));
+      toggleControl();
+      out.push('switched: player is '+(player===heroActor?'hero':'mage')+' camYaw='+camState.yaw.toFixed(2));
+      const h0=heroActor.pos.clone();
+      keys['KeyW']=true; for(let i=0;i<45;i++) step(1/60);
+      renderer.render(scene,camera);
+      out.push('hero moved '+(heroActor.pos.distanceTo(h0)).toFixed(2)+
+        ' cam->hero '+camera.position.distanceTo(heroActor.pos).toFixed(1)+
+        ' cam->mage '+camera.position.distanceTo(mageActor.pos).toFixed(1)+
+        ' heroZ '+heroActor.pos.z.toFixed(1)+' mageZ '+mageActor.pos.z.toFixed(1));
+      const pb=heroActor.pos.clone(); const cb=camera.position.clone();
+      keys['KeyW']=true; for(let i=0;i<30;i++) step(1/60); keys['KeyW']=false;
+      const mv=heroActor.pos.clone().sub(pb).setY(0), c2c=heroActor.pos.clone().sub(camera.position).setY(0);
+      out.push('dot(forward, awayFromCamera)='+(mv.length()>0.01&&c2c.length()>0.01?mv.normalize().dot(c2c.normalize()).toFixed(2):'n/a'));
+      document.getElementById('stamp').textContent=out.join(' || ');
+    }, 3600);
     return; }
   if(k==='hero'){ startGame(); player.pos.set(0,0,17); camState.dist=2.6; camState.pitch=0.04;
     GAME.mode='explore'; return; }
@@ -3493,6 +3563,15 @@ if(qs.get('dev')==='walk'){
         ' tgt '+camState.target.x.toFixed(2)+','+camState.target.z.toFixed(2); };
     if(qs.get('cam')==='near'){ camState.dist=2.8; camState.pitch=0.05; }
     const out=[];
+    const dotTest=(tag)=>{
+      const p0=player.pos.clone();
+      const c0=camera.position.clone();
+      for(let i=0;i<45;i++) step(1/60);
+      const mv=player.pos.clone().sub(p0).setY(0);
+      const c2c=player.pos.clone().sub(camera.position).setY(0);
+      const d=(mv.length()>0.05&&c2c.length()>0.05)? mv.normalize().dot(c2c.normalize()) : NaN;
+      out.push(tag+' move='+mv.x.toFixed(2)+','+mv.z.toFixed(2)+' dot(away)=>(is '+d.toFixed(2)+') yaw='+player.yaw.toFixed(2)+' camYaw='+camState.yaw.toFixed(2));
+    };
     if(qs.get('touch')==='1'){
       const joy=document.getElementById('joy'), r=joy.getBoundingClientRect();
       const cx=r.left+r.width/2, cy=r.top+r.height/2;
@@ -3510,6 +3589,12 @@ if(qs.get('dev')==='walk'){
     for(let i=0;i<60;i++) step(1/60);
     out.push(snap('w2s'));
     keys['KeyW']=false;
+    keys['KeyW']=true; dotTest('mage'); keys['KeyW']=false;
+    if(qs.get('switch')==='1'){
+      GAME.flags.summoned=true; const h=createHeroActor('saber'); h.pos.copy(player.pos).add(new THREE.Vector3(1.5,0,1.5));
+      toggleControl();
+      keys['KeyW']=true; dotTest('hero'); keys['KeyW']=false;
+    }
     document.getElementById('stamp').textContent=out.join(' || ');
   }, 600);
 }
