@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-0915</div>
+<div id="stamp">build 261217-1430</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -2127,9 +2127,11 @@ function updatePlayer(dt,t){
   const gy=groundHeight(a.pos.x,a.pos.z);
   a.pos.y += (gy-a.pos.y)*Math.min(1,14*dt);
 
-  // camera follow
-  const tx=a.pos.x, ty=a.pos.y+1.55, tz=a.pos.z;
-  camState.target.lerp(new THREE.Vector3(tx,ty,tz), 1-Math.exp(-12*dt));
+  // camera follow: a little lag and a look-ahead in the direction of travel, so the
+  // hero moves on screen instead of being pinned dead centre while the ground slides
+  const la=1.05*Math.min(1, a.groundSpeed/4);
+  const tx=a.pos.x-Math.sin(a.yaw)*la, ty=a.pos.y+1.55, tz=a.pos.z-Math.cos(a.yaw)*la;
+  camState.target.lerp(new THREE.Vector3(tx,ty,tz), 1-Math.exp(-6.5*dt));
   const distScale = camera.aspect<1 ? 1.34 : 1;
   const cy=Math.sin(camState.pitch)*camState.dist*distScale;
   const ch=Math.cos(camState.pitch)*camState.dist*distScale;
@@ -2171,7 +2173,7 @@ function updatePlayer(dt,t){
       }
     }
   }
-  camera.position.lerp(desired, 1-Math.exp(-11*dt));
+  camera.position.lerp(desired, 1-Math.exp(-6.5*dt));
   if(camState.shake>0){
     camera.position.x += (Math.random()-0.5)*camState.shake;
     camera.position.y += (Math.random()-0.5)*camState.shake;
@@ -2427,6 +2429,7 @@ function updateCutscene(dt){
 function updateFollower(dt,t){
   if(!heroActor || !player) return;
   const h=heroActor;
+  if(player===heroActor) return;   // the player is driving the hero: updatePlayer owns it
   if(GAME.mode==='fight' && BATTLE.active && BATTLE.mode==='hero') { return; } // player controls it
   if(GAME.mode==='fight' && BATTLE.active) { return; } // brain handles it
   const d=h.pos.distanceTo(player.pos);
@@ -3108,7 +3111,7 @@ function updateForest(dt,t){
     // face + bob
     const r=m.rig.root;
     r.position.set(m.pos.x, Math.abs(Math.sin(t*4+m.bob))*0.06*(m.boss?2.2:1), m.pos.z);
-    r.rotation.y=m.yaw;
+    r.rotation.y=m.yaw+Math.PI;   // the creature's face is modelled at +Z; this game's forward is -Z
     if(m.state==='hurt'){ m.stateT+=dt; const k=Math.max(0,1-m.stateT*4); r.position.x+=Math.sin(m.stateT*60)*0.05*k; if(m.stateT>0.25) m.state='idle'; }
   }
 
@@ -3286,6 +3289,10 @@ function runDev(k){
     window.__swing=true;
     setInterval(()=>{ if(window.__swing && player && player.state!=='atk'){
       camState.yaw=player.yaw+camOff; player.yaw=camState.yaw; startAttack(player,null); } },260);
+    return; }
+  if(k==='mon'){ startGame(); GAME.mode='explore'; player.pos.set(0,0,17); camState.dist=6.0; camState.pitch=0.16;
+    for(let i=0;i<3;i++) spawnMonster(-1.6+i*1.6, 8.5, 1);
+    for(let i=0;i<90;i++) step(1/60);
     return; }
   if(k==='hero'){ startGame(); player.pos.set(0,0,17); camState.dist=2.6; camState.pitch=0.04;
     GAME.mode='explore'; return; }
@@ -3476,6 +3483,35 @@ if(qs.has('selftest')){
     const hit=(top===b||b.contains(top));
     document.title=`SELFTEST vw=${innerWidth} vh=${innerHeight} hit=${hit} top=${top?top.tagName+'#'+top.id:'none'} pe=${getComputedStyle(boot).pointerEvents} btnPE=${getComputedStyle(b).pointerEvents} booted=${!!window.__booted} rect=${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
   }, 1200);
+}
+if(qs.get('dev')==='walk'){
+  setTimeout(()=>{ startGame(); GAME.mode='explore';
+    const snap=(tag)=>{ renderer.render(scene,camera); const b=player.anime.bones[0], e=b.matrixWorld.elements;
+      return tag+' pl '+player.pos.x.toFixed(2)+','+player.pos.z.toFixed(2)+
+        ' bone '+e[12].toFixed(2)+','+e[14].toFixed(2)+
+        ' cam '+camera.position.x.toFixed(2)+','+camera.position.z.toFixed(2)+
+        ' tgt '+camState.target.x.toFixed(2)+','+camState.target.z.toFixed(2); };
+    if(qs.get('cam')==='near'){ camState.dist=2.8; camState.pitch=0.05; }
+    const out=[];
+    if(qs.get('touch')==='1'){
+      const joy=document.getElementById('joy'), r=joy.getBoundingClientRect();
+      const cx=r.left+r.width/2, cy=r.top+r.height/2;
+      const mk=(x,y)=>new Touch({identifier:7,target:joy,clientX:x,clientY:y});
+      joy.dispatchEvent(new TouchEvent('touchstart',{changedTouches:[mk(cx,cy)],touches:[mk(cx,cy)],bubbles:true,cancelable:true}));
+      joy.dispatchEvent(new TouchEvent('touchmove',{changedTouches:[mk(cx,cy-40)],touches:[mk(cx,cy-40)],bubbles:true,cancelable:true}));
+      out.push('joy '+input.joyX.toFixed(2)+','+input.joyY.toFixed(2));
+    }
+    if(qs.get('who')==='hero'){ GAME.flags.summoned=true; const h=createHeroActor('saber'); h.pos.set(1.5,0,14); toggleControl(); }
+    for(let i=0;i<40;i++) step(1/60);
+    out.push(snap('idle'));
+    keys['KeyW']=true;
+    for(let i=0;i<60;i++) step(1/60);
+    out.push(snap('w1s'));
+    for(let i=0;i<60;i++) step(1/60);
+    out.push(snap('w2s'));
+    keys['KeyW']=false;
+    document.getElementById('stamp').textContent=out.join(' || ');
+  }, 600);
 }
 const dev=qs.get('dev');
 window.__bench=(n)=>{ n=n||60; const gl=renderer.getContext(); const px=new Uint8Array(4); const t0=performance.now();
