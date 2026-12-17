@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-1800</div>
+<div id="stamp">build 261217-1830</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -3225,7 +3225,8 @@ function damageMonster(m,dmg,from){
     m.alive=false; m.hp=0;
     if(m.boss){ if(typeof centerMsg==='function') centerMsg('الزعيم سقط',1600); }
     else { PROG.kills++; xpGain(10+m.tier*6); }
-    if(m.rig && m.rig.root) m.rig.root.visible=false;
+    // he does not vanish: he collapses, then fades out
+    m.dying=true; m.deadT=0; m.deadSide=(m.pos.x>=player.pos.x)?1:-1;
   }
 }
 
@@ -3248,6 +3249,23 @@ function updateForest(dt,t){
     }
   }
   
+
+  // fallen beasts buckle, tip over and sink, then disappear
+  for(const m of MONSTERS){
+    if(m.alive || !m.dying) continue;
+    m.deadT=(m.deadT||0)+dt;
+    const k=Math.min(1, m.deadT/0.8), e=k*k;
+    const r=m.rig.root, P=m.parts;
+    r.position.y = -0.28*e;
+    r.rotation.z = (m.deadSide||1)*0.95*e;
+    if(P){
+      P.legs.forEach((L)=>{ L.hip.rotation.x=1.0*e; L.knee.rotation.x=1.25*e; });
+      P.head.rotation.x=0.55*e;
+      P.jaw.rotation.x=0.4*e;
+      P.tail.forEach((sg)=>{ sg.rotation.x=0.45*e; sg.rotation.y=0; });
+    }
+    if(m.deadT>1.1){ m.dying=false; r.visible=false; r.rotation.z=0; }
+  }
 
   for(const m of MONSTERS){
     if(!m.alive) continue;
@@ -3472,6 +3490,17 @@ function runDev(k){
     setInterval(()=>{ if(window.__swing && player && player.state!=='atk'){
       camState.yaw=player.yaw+camOff; player.yaw=camState.yaw; startAttack(player,null); } },260);
     return; }
+  if(k==='death'){ startGame(); GAME.mode='explore';
+    player.pos.set(0,0,17); if(player.rig&&player.rig.root) player.rig.root.visible=false;
+    const m1=spawnMonster(0,14.2,1);
+    for(let i=0;i<3;i++) step(1/60);
+    m1.hp=1; damageMonster(m1, 5, player);
+    const f=parseInt(qs.get('f')||'30');
+    for(let i=0;i<f;i++) step(1/60);
+    camera.position.set(2.6,1.9,18.6); camera.lookAt(0,0.8,14.2);
+    const cm=document.getElementById('centerMsg'); if(cm) cm.classList.remove('show');
+    document.getElementById('stamp').textContent='deadT '+m1.deadT.toFixed(2)+' y '+m1.rig.root.position.y.toFixed(2)+' rz '+m1.rig.root.rotation.z.toFixed(2)+' vis '+m1.rig.root.visible;
+    window.__freeze=true; renderer.render(scene,camera); return; }
   if(k==='calls'){ startGame(); GAME.mode='explore'; player.pos.set(0,0,17);
     const n=parseInt(qs.get('n')||'7');
     for(let i=0;i<n;i++){ const a=i/n*6.283; spawnMonster(Math.cos(a)*3.4, 13.6+Math.sin(a)*3.4, 1); }
