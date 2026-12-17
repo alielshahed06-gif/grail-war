@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-1900</div>
+<div id="stamp">build 261217-1930</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -3220,7 +3220,13 @@ function damageMonster(m,dmg,from){
     if(dir.lengthSq()<0.0001) dir.set(0,0,1);
     m.kbv.copy(dir.normalize()).multiplyScalar(m.boss? 4.5 : 11.0);
     m.kbT=m.boss? 0.22 : 0.34;
-    m.atkT=0;
+    m.atkT=0; m.windT=0;
+  }
+  // dust and sparks off the hide where the blade landed
+  if(typeof sparks==='function'){
+    const burst=m.hp<=0? 18 : 9;
+    sparks(m.pos.clone().setY(m.pos.y+0.85), new THREE.Color(0xffd2a0), burst, m.hp<=0?1.4:1.0);
+    sparks(m.pos.clone().setY(0.12), new THREE.Color(0xc9c2b4), m.hp<=0?12:6, 0.7);
   }
   if(m.hp<=0){
     m.alive=false; m.hp=0;
