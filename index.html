@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-1515</div>
+<div id="stamp">build 261217-1800</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -2982,7 +2982,7 @@ let BOSS=null;
 const FOREST={x:-45,z:-52,r:17};
 
 const MON_MAT=new THREE.MeshToonMaterial({color:0x2b1f2e, gradientMap:TOON_RAMP});
-const MON_EYE=new THREE.MeshBasicMaterial({color:0xff5a3a});
+const MON_EYE=new THREE.MeshBasicMaterial({color:0xffd24a});
 
 function levelHud(){
   let el=document.getElementById('lvlHud');
@@ -3001,42 +3001,180 @@ function xpGain(n){
 }
 function playerDamage(){ return 5+PROG.level*3; }
 
-function makeCreature(scale, color){
-  const g=new THREE.Group();
-  const mat=color?new THREE.MeshToonMaterial({color, gradientMap:TOON_RAMP}):MON_MAT;
-  const body=new THREE.Mesh(new THREE.SphereGeometry(0.45*scale,14,10), mat);
-  body.position.y=0.62*scale; body.scale.set(1,0.92,1.2); g.add(body);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(0.26*scale,12,9), mat);
-  head.position.set(0,1.02*scale,0.34*scale); g.add(head);
-  for(const sx of [-1,1]){
-    const eye=new THREE.Mesh(new THREE.SphereGeometry(0.05*scale,8,6), MON_EYE);
-    eye.position.set(sx*0.11*scale,1.06*scale,0.55*scale); g.add(eye);
-    const horn=new THREE.Mesh(new THREE.ConeGeometry(0.05*scale,0.22*scale,6), mat);
-    horn.position.set(sx*0.13*scale,1.24*scale,0.30*scale); horn.rotation.z=sx*0.4; g.add(horn);
-  }
-  for(const sx of [-1,1]){
-    const leg=new THREE.Mesh(new THREE.CapsuleGeometry(0.07*scale,0.32*scale,3,6), mat);
-    leg.position.set(sx*0.20*scale,0.24*scale,0); g.add(leg);
-  }
-  scene.add(g);
+const MON_HIDE=new THREE.MeshToonMaterial({color:0x6d3a2a, gradientMap:TOON_RAMP});
+const MON_BELLY=new THREE.MeshToonMaterial({color:0xb08a63, gradientMap:TOON_RAMP});
+const MON_DARK=new THREE.MeshToonMaterial({color:0x2a1712, gradientMap:TOON_RAMP});
+const MON_FUR=new THREE.MeshToonMaterial({color:0x43231a, gradientMap:TOON_RAMP});
+const MON_FUR2=new THREE.MeshToonMaterial({color:0x8d5a38, gradientMap:TOON_RAMP});
+
+/* a four-legged beast: barrel body, chest, neck, jawed head, ears, a fur mane,
+   four jointed legs and a tail. Every moving part hangs off a pivot so the walk,
+   the bite and the flinch are all local rotations. */
+
+/* ---------- creature: merged geometry so a whole beast costs ~15 draw calls ---------- */
+const BEAST_C = {hide:0x6d3a2a, belly:0xb08a63, dark:0x2a1712, fur:0x43231a, fur2:0x8d5a38};
+const MON_MERGED=new THREE.MeshToonMaterial({vertexColors:true, gradientMap:TOON_RAMP});
+const BEAST_CACHE={};
+const _bm4=new THREE.Matrix4(), _bq=new THREE.Quaternion(), _be=new THREE.Euler(), _bp=new THREE.Vector3(), _bs=new THREE.Vector3();
+function partGeo(geo, color, x,y,z, sx,sy,sz, rx,ry,rz){
+  const g = geo.index? geo.toNonIndexed() : geo.clone();
+  if(geo.index) geo.dispose();
+  const S = (sx===undefined)?1:sx;
+  _be.set(rx||0, ry||0, rz||0); _bq.setFromEuler(_be);
+  _bp.set(x||0,y||0,z||0); _bs.set(S, (sy===undefined?S:sy), (sz===undefined?S:sz));
+  _bm4.compose(_bp,_bq,_bs);
+  g.applyMatrix4(_bm4);
+  const n=g.attributes.position.count, col=new Float32Array(n*3), c=new THREE.Color(color);
+  for(let i=0;i<n;i++){ col[i*3]=c.r; col[i*3+1]=c.g; col[i*3+2]=c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(col,3));
   return g;
+}
+function mergeGeo(list){
+  let n=0; for(const g of list) n+=g.attributes.position.count;
+  const pos=new Float32Array(n*3), nor=new Float32Array(n*3), col=new Float32Array(n*3);
+  let o=0;
+  for(const g of list){
+    pos.set(g.attributes.position.array, o*3);
+    nor.set(g.attributes.normal.array, o*3);
+    col.set(g.attributes.color.array, o*3);
+    o+=g.attributes.position.count; g.dispose();
+  }
+  const out=new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor,3));
+  out.setAttribute('color', new THREE.BufferAttribute(col,3));
+  out.computeBoundingSphere();
+  return out;
+}
+function beastGeoSet(horns){
+  const K=horns?'h':'n';
+  if(BEAST_CACHE[K]) return BEAST_CACHE[K];
+  const C=BEAST_C;
+  /* torso: barrel, chest, belly, neck, shoulder and haunch muscle, fur mane, spine fur */
+  const torso=[
+    partGeo(new THREE.SphereGeometry(0.42,14,10), C.hide, 0,0.78,0, 1.02,0.96,1.46),
+    partGeo(new THREE.SphereGeometry(0.38,12,9), C.hide, 0,0.82,0.40, 1.04,0.98,0.92),
+    partGeo(new THREE.SphereGeometry(0.30,12,8), C.belly, 0,0.56,0.04, 0.94,0.56,1.36),
+    partGeo(new THREE.CylinderGeometry(0.18,0.26,0.38,8), C.hide, 0,0.98,0.62, 1,1,1, 0.55)
+  ];
+  for(const sx of [-1,1]){
+    torso.push(partGeo(new THREE.SphereGeometry(0.17,10,8), C.hide, sx*0.27,0.80,0.34, 1,1.06,1.06));
+    torso.push(partGeo(new THREE.SphereGeometry(0.20,10,8), C.hide, sx*0.28,0.76,-0.34, 1,1.1,1.1));
+  }
+  for(let i=0;i<12;i++){
+    const a=(i/12)*Math.PI*2, r=0.33;
+    torso.push(partGeo(new THREE.ConeGeometry(0.085,0.30,5), (i%2)?C.fur2:C.fur,
+      Math.cos(a)*r, 0.86+Math.sin(a)*0.13, 0.48, 1,1,1, Math.sin(a)*0.55+0.55, 0, -Math.cos(a)*0.95));
+  }
+  for(let i=0;i<4;i++){
+    torso.push(partGeo(new THREE.ConeGeometry(0.07,0.22,5), C.fur, 0, 1.12-i*0.03, 0.22-i*0.30, 1,1,1, -0.45,0,0));
+  }
+  /* head (own pivot), jaw (own pivot), glowing eyes */
+  const head=[
+    partGeo(new THREE.SphereGeometry(0.245,12,10), C.hide, 0,0.03,0.02, 1.0,0.92,1.02),
+    partGeo(new THREE.BoxGeometry(0.20,0.155,0.42), C.hide, 0,0.005,0.29),
+    partGeo(new THREE.SphereGeometry(0.047,8,6), C.dark, 0,0.055,0.485),
+    partGeo(new THREE.BoxGeometry(0.28,0.042,0.10), C.fur, 0,0.175,0.145)
+  ];
+  for(const sx of [-1,1]){
+    head.push(partGeo(new THREE.SphereGeometry(0.062,8,6), C.dark, sx*0.105,0.075,0.13));
+    head.push(partGeo(new THREE.ConeGeometry(0.085,0.24,6), C.hide, sx*0.15,0.22,-0.02, 1,1,1, -0.15,0,sx*-0.28));
+    head.push(partGeo(new THREE.ConeGeometry(0.055,0.17,5), C.fur2, sx*0.19,0.00,-0.02, 1,1,1, 0.25,0,sx*1.25));
+    for(let k=0;k<2;k++) head.push(partGeo(new THREE.ConeGeometry(0.022,0.07,4), C.dark, sx*0.06,0.05,0.10+k*0.09, 1,1,1, Math.PI,0,0));
+  }
+  if(horns) for(const sx of [-1,1]) head.push(partGeo(new THREE.ConeGeometry(0.05,0.34,6), C.dark, sx*0.12,0.26,0.02, 1,1,1, -0.5,0,sx*0.35));
+  const jaw=[
+    partGeo(new THREE.BoxGeometry(0.19,0.075,0.28), C.belly, 0,0,0.15)
+  ];
+  for(const sx of [-1,1]) for(let k=0;k<2;k++)
+    jaw.push(partGeo(new THREE.ConeGeometry(0.02,0.06,4), C.dark, sx*0.055,0.035,0.09+k*0.09));
+  const eyes=[
+    partGeo(new THREE.SphereGeometry(0.054,8,6), 0xffffff, -0.105,0.078,0.205),
+    partGeo(new THREE.SphereGeometry(0.054,8,6), 0xffffff, 0.105,0.078,0.205)
+  ];
+  /* limbs and tail */
+  const thigh=mergeGeo([ partGeo(new THREE.CapsuleGeometry(0.078,0.28,3,6), C.hide, 0,-0.17,0) ]);
+  const shin=mergeGeo([
+    partGeo(new THREE.CapsuleGeometry(0.062,0.24,3,6), C.hide, 0,-0.13,0),
+    partGeo(new THREE.BoxGeometry(0.145,0.075,0.21), C.dark, 0,-0.27,0.05)
+  ]);
+  const tail=[];
+  for(let i=0;i<3;i++){
+    const parts=[ partGeo(new THREE.CapsuleGeometry(0.055-i*0.012,0.17,3,6), C.hide, 0,0,-0.10, 1,1,1, Math.PI/2,0,0) ];
+    if(i===2) parts.push(partGeo(new THREE.ConeGeometry(0.06,0.18,5), C.fur2, 0,0,-0.24, 1,1,1, -Math.PI/2,0,0));
+    tail.push(mergeGeo(parts));
+  }
+  BEAST_CACHE[K]={torso:mergeGeo(torso), head:mergeGeo(head), jaw:mergeGeo(jaw), eyes:mergeGeo(eyes), thigh, shin, tail};
+  return BEAST_CACHE[K];
+}
+
+function buildBeast(scale, opt){
+  opt=opt||{};
+  const G=beastGeoSet(!!opt.horns);
+  const mat=opt.color? new THREE.MeshToonMaterial({vertexColors:true, gradientMap:TOON_RAMP, color:opt.color}) : MON_MERGED;
+  const root=new THREE.Group();
+  const body=new THREE.Mesh(G.torso, mat); root.add(body);
+  const head=new THREE.Group(); head.position.set(0,1.06,0.76); head.scale.setScalar(1.12); root.add(head);
+  head.add(new THREE.Mesh(G.head, mat));
+  head.add(new THREE.Mesh(G.eyes, MON_EYE));
+  const jaw=new THREE.Group(); jaw.position.set(0,-0.06,0.08); head.add(jaw);
+  jaw.add(new THREE.Mesh(G.jaw, mat));
+  const legs=[];
+  [[-1,0.34,1],[1,0.34,1],[-1,-0.36,0],[1,-0.36,0]].forEach((L)=>{
+    const hip=new THREE.Group(); hip.position.set(L[0]*0.26, 0.66, L[1]); root.add(hip);
+    hip.add(new THREE.Mesh(G.thigh, mat));
+    const knee=new THREE.Group(); knee.position.set(0,-0.33,0); hip.add(knee);
+    knee.add(new THREE.Mesh(G.shin, mat));
+    legs.push({hip,knee,front:!!L[2]});
+  });
+  const tail=[]; let parent=root;
+  const at=[new THREE.Vector3(0,0.82,-0.56), new THREE.Vector3(0,0,-0.19), new THREE.Vector3(0,0,-0.19)];
+  for(let i=0;i<3;i++){
+    const seg=new THREE.Group(); seg.position.copy(at[i]); parent.add(seg);
+    seg.add(new THREE.Mesh(G.tail[i], mat));
+    tail.push(seg); parent=seg;
+  }
+  root.scale.setScalar(scale);
+  scene.add(root);
+  return {root, body, head, jaw, legs, tail};
+}
+
+/* walk cycle, bite and flinch, all local rotations driven by one phase */
+function poseBeast(m, dt, t){
+  const P=m.parts; if(!P) return;
+  const moving=m.moving?1:0;
+  m.phase=(m.phase||0)+dt*(moving? 1.6+m.speed*1.1 : 0.7);
+  const amp=moving?0.52:0.10;
+  P.legs.forEach((L,i)=>{
+    const ph=m.phase+(L.front?0:Math.PI)+((i%2)?Math.PI:0);
+    L.hip.rotation.x=Math.sin(ph)*amp;
+    L.knee.rotation.x=Math.max(0,-Math.sin(ph))*amp*1.15;
+  });
+  P.tail.forEach((seg,i)=>{ seg.rotation.y=Math.sin(t*2.2+i*0.8)*0.16; seg.rotation.x=0.06+Math.sin(t*1.7+i)*0.07; });
+  const bite=m.atkT>0 ? Math.sin(Math.min(1, 1-(m.atkT/0.5))*Math.PI) : 0;
+  const flinch=m.state==='hurt' ? Math.max(0,1-m.stateT*5) : 0;
+  P.head.rotation.x=-0.08-bite*0.42+flinch*0.45;
+  P.jaw.rotation.x=bite*0.6;
+  P.body.scale.setScalar(1+bite*0.05);
+  P.head.position.z=0.76+bite*0.07;
 }
 
 function spawnMonster(x,z,tier){
   const s=1+tier*0.22;
-  const rig={root:makeCreature(s)};
-  const m={kind:'monster', rig, pos:new THREE.Vector3(x,0,z), yaw:0,
+  const beast=buildBeast(s, {horns:tier>=1});
+  const m={kind:'monster', rig:{root:beast.root}, parts:beast, pos:new THREE.Vector3(x,0,z), yaw:0,
     hp:12+tier*8, maxHp:12+tier*8, alive:true, state:'idle', stateT:0,
-    speed:2.1+tier*0.25, atk:4+tier*2.5, cd:0, tier, bob:Math.random()*6.28, boss:false};
+    speed:2.1+tier*0.25, atk:4+tier*2.5, cd:0, tier, bob:Math.random()*6.28, boss:false,
+    phase:Math.random()*6.28, atkT:0, kbv:new THREE.Vector3(), kbT:0, moving:false};
   MONSTERS.push(m); return m;
 }
 
 function spawnBoss(){
-  const g=makeCreature(2.6, 0x3a1f22);
-  const rig={root:g};
-  const b={kind:'monster', rig, pos:new THREE.Vector3(0,0,-44), yaw:0,
+  const beast=buildBeast(2.6, {color:0x5a2320, horns:true});
+  const b={kind:'monster', rig:{root:beast.root}, parts:beast, pos:new THREE.Vector3(0,0,-44), yaw:0,
     hp:180+PROG.level*70, maxHp:180+PROG.level*70, alive:true, state:'idle', stateT:0,
-    speed:1.5, atk:22, cd:0, tier:9, bob:0, boss:true};
+    speed:1.5, atk:22, cd:0, tier:9, bob:0, boss:true,
+    phase:0, atkT:0, kbv:new THREE.Vector3(), kbT:0, moving:false};
   MONSTERS.push(b); BOSS=b;
   let el=document.getElementById('bossBar');
   if(!el){
@@ -3075,6 +3213,14 @@ function buildForest(){
 function damageMonster(m,dmg,from){
   if(!m.alive) return;
   m.hp-=dmg; m.state='hurt'; m.stateT=0;
+  // knockback: shoved straight away from whoever hit him, then sliding to a stop
+  if(from && from.pos && m.kbv){
+    const dir=m.pos.clone().sub(from.pos).setY(0);
+    if(dir.lengthSq()<0.0001) dir.set(0,0,1);
+    m.kbv.copy(dir.normalize()).multiplyScalar(m.boss? 4.5 : 11.0);
+    m.kbT=m.boss? 0.22 : 0.34;
+    m.atkT=0;
+  }
   if(m.hp<=0){
     m.alive=false; m.hp=0;
     if(m.boss){ if(typeof centerMsg==='function') centerMsg('الزعيم سقط',1600); }
@@ -3105,32 +3251,42 @@ function updateForest(dt,t){
 
   for(const m of MONSTERS){
     if(!m.alive) continue;
+    m.moving=false;
     const to=p.pos.clone().sub(m.pos).setY(0);
     const d=to.length();
     if(m.boss){
       // telegraphed lunge: he can step out of it, which is the whole fight
       if(d<26){
         m.stateT+=dt;
-        if(d>2.6){ to.normalize(); m.pos.addScaledVector(to, m.speed*dt); }
+        if(d>2.6 && m.kbT<=0){ to.normalize(); m.pos.addScaledVector(to, m.speed*dt); m.moving=true; }
         m.yaw=Math.atan2(-to.x,-to.z);
         m.cd-=dt;
-        if(d<3.2 && m.cd<=0){ m.cd=2.2;
+        if(d<3.2 && m.cd<=0 && m.kbT<=0){ m.cd=2.2; m.atkT=0.5;
           if(p.hp>0){ p.hp=Math.max(0,p.hp-m.atk); if(typeof centerMsg==='function') centerMsg('الزعيم ضربك',700); }
         }
       }
     } else {
       if(d<20){
-        if(d>1.7){ to.normalize(); m.pos.addScaledVector(to, m.speed*dt); m.yaw=Math.atan2(-to.x,-to.z); }
+        if(d>1.7){ if(m.kbT<=0){ to.normalize(); m.pos.addScaledVector(to, m.speed*dt); m.moving=true; } m.yaw=Math.atan2(-to.x,-to.z); }
         m.cd-=dt;
-        if(d<2.0 && m.cd<=0){ m.cd=1.4;
+        if(d<2.0 && m.cd<=0 && m.kbT<=0){ m.cd=1.4; m.atkT=0.5;
           if(p.hp>0){ p.hp=Math.max(0,p.hp-m.atk); if(typeof centerMsg==='function') centerMsg('خدت ضربة',600); }
         }
       }
     }
-    // face + bob
+    // knockback slides him away from the blow, then he settles
+    if(m.kbT>0){
+      m.kbT=Math.max(0,m.kbT-dt);
+      m.pos.addScaledVector(m.kbv, dt);
+      m.kbv.multiplyScalar(Math.max(0, 1-dt*6));
+      m.moving=false;
+    }
+    if(m.atkT>0) m.atkT=Math.max(0,m.atkT-dt);
+    // face, bob, walk cycle, bite and flinch
     const r=m.rig.root;
-    r.position.set(m.pos.x, Math.abs(Math.sin(t*4+m.bob))*0.06*(m.boss?2.2:1), m.pos.z);
+    r.position.set(m.pos.x, Math.abs(Math.sin(m.phase||0))*0.045*(m.boss?2:1), m.pos.z);
     r.rotation.y=m.yaw+Math.PI;   // the creature's face is modelled at +Z; this game's forward is -Z
+    poseBeast(m, dt, t);
     if(m.state==='hurt'){ m.stateT+=dt; const k=Math.max(0,1-m.stateT*4); r.position.x+=Math.sin(m.stateT*60)*0.05*k; if(m.stateT>0.25) m.state='idle'; }
   }
 
@@ -3255,7 +3411,7 @@ function loop(){
   if(!window.__day) window.__day={t:0.50, cycle:200};
   window.__day.t = (window.__day.t + dt/window.__day.cycle) % 1;
   setTimeOfDay(window.__day.t);
-  try{ step(dt); }catch(e){
+  if(!window.__freeze) try{ step(dt); }catch(e){
     const d=$('err'); if(d){ d.style.display='block';
       d.textContent='خطأ: '+(e&&e.message)+'\n'+((e&&e.stack)||'').split('\n').slice(0,3).join('\n'); }
     console.error(e);
@@ -3315,6 +3471,43 @@ function runDev(k){
     window.__swing=true;
     setInterval(()=>{ if(window.__swing && player && player.state!=='atk'){
       camState.yaw=player.yaw+camOff; player.yaw=camState.yaw; startAttack(player,null); } },260);
+    return; }
+  if(k==='calls'){ startGame(); GAME.mode='explore'; player.pos.set(0,0,17);
+    const n=parseInt(qs.get('n')||'7');
+    for(let i=0;i<n;i++){ const a=i/n*6.283; spawnMonster(Math.cos(a)*3.4, 13.6+Math.sin(a)*3.4, 1); }
+    camera.position.set(0,2.4,20.5); camera.lookAt(0,1,14);
+    renderer.render(scene,camera);
+    const inf=renderer.info.render;
+    document.getElementById('stamp').textContent='n '+n+' calls '+inf.calls+' tris '+(inf.triangles/1000).toFixed(0)+'k';
+    return; }
+  if(k==='beastshot'){ startGame(); GAME.mode='explore';
+    const tier=parseInt(qs.get('tier')||'1');
+    const pose=qs.get('pose')||'walk';
+    player.pos.set(0,0,24); if(player.rig&&player.rig.root) player.rig.root.visible=false;
+    const m1=spawnMonster(0,14.6,tier);
+    for(let i=0;i<2;i++) step(1/60);
+    m1.pos.set(0,0,14.6); m1.yaw=Math.PI; m1.moving=(pose!=='idle'); m1.phase=parseFloat(qs.get('ph')||'1.1');
+    if(pose==='atk') m1.atkT=0.42;
+    if(pose==='hurt') m1.state='hurt';
+    const r=m1.rig.root; r.position.set(0,0,14.6); r.rotation.y=m1.yaw+Math.PI;
+    poseBeast(m1,0.016,GAME.time);
+    const cx=parseFloat(qs.get('cx')||'2.6'), cy=parseFloat(qs.get('cy')||'1.9'), cz=parseFloat(qs.get('cz')||'18.6');
+    camera.position.set(cx,cy,cz); camera.lookAt(0,1.05,14.6);
+    const cm=document.getElementById('centerMsg'); if(cm) cm.classList.remove('show');
+    window.__freeze=true;
+    renderer.render(scene,camera);
+    return; }
+  if(k==='beast'){ startGame(); GAME.mode='explore'; player.pos.set(0,0,17); camState.dist=3.4; camState.pitch=0.12;
+    const m1=spawnMonster(1.9,14.4,1);
+    camState.yaw=0.6;
+    for(let i=0;i<70;i++) step(1/60);
+    const z0=m1.pos.z, x0=m1.pos.x;
+    damageMonster(m1, 3, player);
+    for(let i=0;i<25;i++) step(1/60);
+    const kb=Math.hypot(m1.pos.x-x0, m1.pos.z-z0);
+    m1.hp=m1.maxHp;
+    document.getElementById('stamp').textContent='knockback '+kb.toFixed(2)+'m  legs '+(m1.parts?m1.parts.legs.length:0)+'  atkT '+m1.atkT.toFixed(2);
+    renderer.render(scene,camera);
     return; }
   if(k==='mon'){ startGame(); GAME.mode='explore'; player.pos.set(0,0,17); camState.dist=6.0; camState.pitch=0.16;
     for(let i=0;i<3;i++) spawnMonster(-1.6+i*1.6, 8.5, 1);
