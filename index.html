@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-0121</div>
+<div id="stamp">build 261217-0720</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -275,6 +275,7 @@
 </script>
 <script type="module">
 import * as THREE from 'three';
+import {createAnimeHero} from './anime_hero.js?v=300';
 window.onerror = (m,s,l,c,e)=>{ const d=document.getElementById('err'); d.style.display='block';
   d.textContent += (m+' @'+(l||'')+':'+(c||'')+'\n'); };
 addEventListener('unhandledrejection', ev=>{ const d=document.getElementById('err'); d.style.display='block';
@@ -1857,6 +1858,18 @@ function makeActor(rig, kind){
 function setState(a, st){ if(a.state===st) return; a.state=st; a.stateT=0; }
 function updateActorAnim(a, dt, t){
   a.stateT += dt;
+  if(a.anime){
+    a.anime.pose({
+      x:a.pos.x, y:a.pos.y, z:a.pos.z, yaw:a.yaw, bobY:a.bobY,
+      speed:a.groundSpeed, phase:a.runPhase,
+      atk: a.state==='atk' ? {i:(a.atkKind||1)-1, t:a.stateT} : null,
+      dodge: a.state==='dash' ? Math.max(0, 0.38-a.stateT) : 0,
+      hurt: a.state==='hurt' ? a.stateT : 0,
+      dead: !a.alive, deadT: a.state==='dead' ? a.stateT : 0,
+      accLean:0, turnLean:0
+    }, dt, t);
+    return;
+  }
   const T2=animTargets(a,t);
   applyPose(a,T2,dt,t);
   a.rig.root.position.set(a.pos.x, a.pos.y + a.bobY, a.pos.z);
@@ -2082,18 +2095,20 @@ let nearestInteract=null;
 /* ---------------- player ---------------- */
 let mageActor=null;
 function spawnPlayer(){
-  const rig=buildMage();
-  player=makeActor(rig,'player');
-  mageActor=player;
-  player.pos.set(0,0,17);
-  player.yaw=0;
-  player.speed=6.6;   // he asked for speed twice; keep the run cadence matched below
-  player.maxHp=100; player.hp=100;
-  player.rig.root.scale.setScalar(1.0);
+  // the character is the anime samurai ported from the WebGL2 build; the world,
+  // camera, HUD and lighting around it are this game's own
+  const AH=createAnimeHero();
+  const a={ id:++ACTOR_SEQ, rig:{root:AH.root}, kind:'player', anime:AH,
+    pos:new THREE.Vector3(0,0,17), yaw:0, vel:new THREE.Vector3(),
+    state:'idle', stateT:0, groundSpeed:0, runPhase:0, bobY:0,
+    hp:100, maxHp:100, atk:12, speed:6.6, range:2.8,
+    alive:true, invuln:0, attackHit:false, atkKind:1, combo:0, atkCd:0 };
+  scene.add(AH.root);
+  player=a; mageActor=player;
   // a warm light on the player: he must always be able to read his own character
   const torch=new THREE.PointLight(0xffb070, 13, 14, 2);
-  torch.position.set(0,1.75,0.2);
-  player.rig.root.add(torch);
+  torch.position.set(0,1.9,0.3);
+  AH.root.add(torch);
   setObjective('findNote');
   GAME.mode='explore';
 }
@@ -3350,6 +3365,8 @@ function toggleControl(){
 /* dev harness: ?dev=start|relic|battle|summon */
 function runDev(k){
   if(k==='start'){ startGame(); return; }
+  if(k==='hero'){ startGame(); player.pos.set(0,0,17); camState.dist=2.6; camState.pitch=0.04;
+    GAME.mode='explore'; return; }
   if(k==='relic'){ startGame(); GAME.flags.note=true; player.pos.set(-54,0,26); camState.yaw=Math.PI*0.75;
     setWaypoint(new THREE.Vector3(-60,1.95,28),'أفالون'); return; }
   if(k==='summon'){ startGame(); GAME.flags={note:true,dust:true,relic:'saber',circle:true,offered:false,summoned:false};
