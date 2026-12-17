@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-0800</div>
+<div id="stamp">build 261217-0850</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -275,7 +275,7 @@
 </script>
 <script type="module">
 import * as THREE from 'three';
-import {createAnimeHero, createAnimeHeroStyled} from './heroes.js?v=303';
+import {createAnimeHero, createAnimeHeroStyled} from './heroes2.js?v=305';
 window.onerror = (m,s,l,c,e)=>{ const d=document.getElementById('err'); d.style.display='block';
   d.textContent += (m+' @'+(l||'')+':'+(c||'')+'\n'); };
 addEventListener('unhandledrejection', ev=>{ const d=document.getElementById('err'); d.style.display='block';
@@ -3272,13 +3272,14 @@ function toggleControl(){
 function runDev(k){
   if(k==='start'){ startGame(); return; }
   if(k==='heroes'){ startGame();
+    const co=parseFloat(qs.get('cam')||'0');
     ['saber','gilgamesh','alexander'].forEach((id,i)=>{
       const ah=createAnimeHeroStyled(id); scene.add(ah.root);
       const a={id:++ACTOR_SEQ,rig:{root:ah.root},anime:ah,kind:'hero',
-        pos:new THREE.Vector3((i-1)*1.3,0,14.6),yaw:Math.PI,state:'idle',stateT:0,groundSpeed:0,runPhase:0,alive:true,bobY:0};
-      updaters.push((dt,t)=>ah.pose({x:a.pos.x,y:0,z:a.pos.z,yaw:Math.PI,speed:0,phase:0,atk:null,dodge:0,hurt:0,dead:false,deadT:0,accLean:0,turnLean:0},dt,t));
+        pos:new THREE.Vector3((i-1)*1.3,0,14.6),yaw:Math.PI+co,state:'idle',stateT:0,groundSpeed:0,runPhase:0,alive:true,bobY:0};
+      updaters.push((dt,t)=>ah.pose({x:a.pos.x,y:0,z:a.pos.z,yaw:Math.PI+co,speed:0,phase:0,atk:null,dodge:0,hurt:0,dead:false,deadT:0,accLean:0,turnLean:0},dt,t));
     });
-    player.pos.set(0,0,17.4); camState.yaw=0; camState.dist=2.4; camState.pitch=0.02;
+    player.pos.set(0,0,17.4); player.rig.root.visible=false; camState.yaw=co; camState.dist=2.4; camState.pitch=0.02;
     return; }
   if(k==='swing'){ startGame(); camState.dist=3.6; camState.pitch=0.10;
     const camOff=parseFloat(qs.get('cam')||'0');
