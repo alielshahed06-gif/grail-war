@@ -250,7 +250,7 @@
   <div>لف الموبايل بالعرض<br><span>اللعبة بتتلعب بالعرض</span></div>
   <button id="rotateBtn">تمام</button>
 </div>
-<div id="stamp">build 261217-1830</div>
+<div id="stamp">build 261217-1900</div>
 <div id="perf" class="hide"></div>
 <div id="err"></div>
 
@@ -3153,8 +3153,9 @@ function poseBeast(m, dt, t){
   P.tail.forEach((seg,i)=>{ seg.rotation.y=Math.sin(t*2.2+i*0.8)*0.16; seg.rotation.x=0.06+Math.sin(t*1.7+i)*0.07; });
   const bite=m.atkT>0 ? Math.sin(Math.min(1, 1-(m.atkT/0.5))*Math.PI) : 0;
   const flinch=m.state==='hurt' ? Math.max(0,1-m.stateT*5) : 0;
-  P.head.rotation.x=-0.08-bite*0.42+flinch*0.45;
-  P.jaw.rotation.x=bite*0.6;
+  const wind=(m.windT>0) ? Math.min(1, (m.windT<0.2? (0.2-m.windT)/0.2 : (m.windT>0.34? 1-(m.windT-0.34)/0.08 : 1))) : 0;
+  P.head.rotation.x=-0.08-bite*0.42+flinch*0.45-wind*0.38;
+  P.jaw.rotation.x=bite*0.6+wind*0.3;
   P.body.scale.setScalar(1+bite*0.05);
   P.head.position.z=0.76+bite*0.07;
 }
@@ -3165,7 +3166,7 @@ function spawnMonster(x,z,tier){
   const m={kind:'monster', rig:{root:beast.root}, parts:beast, pos:new THREE.Vector3(x,0,z), yaw:0,
     hp:12+tier*8, maxHp:12+tier*8, alive:true, state:'idle', stateT:0,
     speed:2.1+tier*0.25, atk:4+tier*2.5, cd:0, tier, bob:Math.random()*6.28, boss:false,
-    phase:Math.random()*6.28, atkT:0, kbv:new THREE.Vector3(), kbT:0, moving:false};
+    phase:Math.random()*6.28, atkT:0, kbv:new THREE.Vector3(), kbT:0, moving:false, windT:0, dying:false, deadT:0};
   MONSTERS.push(m); return m;
 }
 
@@ -3174,7 +3175,7 @@ function spawnBoss(){
   const b={kind:'monster', rig:{root:beast.root}, parts:beast, pos:new THREE.Vector3(0,0,-44), yaw:0,
     hp:180+PROG.level*70, maxHp:180+PROG.level*70, alive:true, state:'idle', stateT:0,
     speed:1.5, atk:22, cd:0, tier:9, bob:0, boss:true,
-    phase:0, atkT:0, kbv:new THREE.Vector3(), kbT:0, moving:false};
+    phase:0, atkT:0, kbv:new THREE.Vector3(), kbT:0, moving:false, windT:0, dying:false, deadT:0};
   MONSTERS.push(b); BOSS=b;
   let el=document.getElementById('bossBar');
   if(!el){
@@ -3279,17 +3280,26 @@ function updateForest(dt,t){
         if(d>2.6 && m.kbT<=0){ to.normalize(); m.pos.addScaledVector(to, m.speed*dt); m.moving=true; }
         m.yaw=Math.atan2(-to.x,-to.z);
         m.cd-=dt;
-        if(d<3.2 && m.cd<=0 && m.kbT<=0){ m.cd=2.2; m.atkT=0.5;
-          if(p.hp>0){ p.hp=Math.max(0,p.hp-m.atk); if(typeof centerMsg==='function') centerMsg('الزعيم ضربك',700); }
-        }
+        if(m.windT>0){
+          m.windT-=dt; m.moving=false;
+          if(m.windT<=0){
+            m.atkT=0.5;
+            if(d<3.8 && p.hp>0){ p.hp=Math.max(0,p.hp-m.atk); if(typeof centerMsg==='function') centerMsg('الزعيم ضربك',700); }
+            if(typeof sparks==='function') sparks(m.pos.clone().setY(0.6), new THREE.Color(0xffb070), 12, 1.2);
+          }
+        } else if(d<3.2 && m.cd<=0 && m.kbT<=0 && m.atkT<=0){ m.cd=2.4; m.windT=0.62; }
       }
     } else {
       if(d<20){
         if(d>1.7){ if(m.kbT<=0){ to.normalize(); m.pos.addScaledVector(to, m.speed*dt); m.moving=true; } m.yaw=Math.atan2(-to.x,-to.z); }
         m.cd-=dt;
-        if(d<2.0 && m.cd<=0 && m.kbT<=0){ m.cd=1.4; m.atkT=0.5;
-          if(p.hp>0){ p.hp=Math.max(0,p.hp-m.atk); if(typeof centerMsg==='function') centerMsg('خدت ضربة',600); }
-        }
+        if(m.windT>0){
+          m.windT-=dt; m.moving=false;
+          if(m.windT<=0){
+            m.atkT=0.5;
+            if(d<2.4 && p.hp>0){ p.hp=Math.max(0,p.hp-m.atk); if(typeof centerMsg==='function') centerMsg('خدت ضربة',600); }
+          }
+        } else if(d<2.0 && m.cd<=0 && m.kbT<=0 && m.atkT<=0){ m.cd=1.7; m.windT=0.42; }
       }
     }
     // knockback slides him away from the blow, then he settles
@@ -3489,6 +3499,24 @@ function runDev(k){
     window.__swing=true;
     setInterval(()=>{ if(window.__swing && player && player.state!=='atk'){
       camState.yaw=player.yaw+camOff; player.yaw=camState.yaw; startAttack(player,null); } },260);
+    return; }
+  if(k==='wind'){ startGame(); GAME.mode='explore';
+    player.pos.set(0,0,17); if(player.rig&&player.rig.root) player.rig.root.visible=false;
+    const m1=spawnMonster(0,14.7,1);
+    for(let i=0;i<2;i++) step(1/60);
+    m1.pos.set(0,0,14.7); m1.yaw=Math.PI; m1.windT=parseFloat(qs.get('w')||'0.30'); m1.moving=false;
+    const r=m1.rig.root; r.position.set(0,0,14.7); r.rotation.y=m1.yaw+Math.PI;
+    poseBeast(m1,0,GAME.time);
+    camera.position.set(2.4,1.8,18.8); camera.lookAt(0,1.0,14.7);
+    const cm=document.getElementById('centerMsg'); if(cm) cm.classList.remove('show');
+    document.getElementById('stamp').textContent='windT '+m1.windT.toFixed(2)+' head '+m1.parts.head.rotation.x.toFixed(2)+' jaw '+m1.parts.jaw.rotation.x.toFixed(2);
+    window.__freeze=true; renderer.render(scene,camera); return; }
+  if(k==='windsim'){ startGame(); GAME.mode='explore';
+    player.pos.set(0,0,17); if(player.rig&&player.rig.root) player.rig.root.visible=false;
+    const m1=spawnMonster(0,15.2,1);
+    const hp0=player.hp; let hitFrame=-1, sawWind=0;
+    for(let i=0;i<200;i++){ step(1/60); if(m1.windT>0) sawWind++; if(hitFrame<0 && player.hp<hp0) hitFrame=i; }
+    document.getElementById('stamp').textContent='hp '+hp0+'->'+player.hp+' hitFrame '+hitFrame+' windFrames '+sawWind+' atkT '+m1.atkT.toFixed(2);
     return; }
   if(k==='death'){ startGame(); GAME.mode='explore';
     player.pos.set(0,0,17); if(player.rig&&player.rig.root) player.rig.root.visible=false;
