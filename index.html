@@ -275,7 +275,7 @@
 </script>
 <script type="module">
 import * as THREE from 'three';
-import {createAnimeHero} from './anime_hero.js?v=302';
+import {createAnimeHero, createAnimeHeroStyled} from './heroes.js?v=303';
 window.onerror = (m,s,l,c,e)=>{ const d=document.getElementById('err'); d.style.display='block';
   d.textContent += (m+' @'+(l||'')+':'+(c||'')+'\n'); };
 addEventListener('unhandledrejection', ev=>{ const d=document.getElementById('err'); d.style.display='block';
@@ -1495,136 +1495,9 @@ const HEROES = {
 
 /* ---------------- hero construction ---------------- */
 function buildHero(id){
-  const rig=buildRig();
-  const P=rig.parts;
-
-  if(id==='saber'){
-    const steel=mkMat(0xdae3f0,{rough:0.22,metal:1,map:T.metalTex});
-    const blue =mkMat(0x2a56b8,{rough:0.72,metal:0.12,map:T.clothTex});
-    const gold =mkMat(0xd8b25a,{rough:0.24,metal:1});
-    rig.bodyMat=steel; rig.armorMat=steel; rig.trimMat=gold; rig.maskMat=mkMat(0xb9c6da,{rough:0.18,metal:1}); rig.clothMat=blue; rig.skinMat=mkMat(0xf2dccb,{rough:0.78});
-    addLimb(rig);
-    // pauldrons
-    [-1,1].forEach(sx=>{
-      const p=lathe([[0.001,0.09],[0.07,0.085],[0.115,0.02],[0.12,-0.05],[0.085,-0.085],[0.001,-0.085]], steel,16);
-      p.position.set(sx*0.225,0.17,0); rig.chest.add(p); P.push(p);
-      const trim=torus(0.112,0.013,gold,10,18); trim.rotation.x=Math.PI/2; trim.position.set(sx*0.225,0.10,0); rig.chest.add(trim); P.push(trim);
-      const spike=cone(0.032,0.14,gold,6); spike.position.set(sx*0.285,0.24,0); spike.rotation.z=-sx*0.55; rig.chest.add(spike); P.push(spike);
-      // arm guard
-      const ag=lathe([[0.001,0.11],[0.062,0.10],[0.066,0.0],[0.05,-0.10],[0.001,-0.11]], steel,12);
-      ag.position.y=-0.13; rig.elL.parent; 
-    });
-    [rig.shL,rig.shR].forEach(sh=>{ const up=lathe([[0.001,0.13],[0.066,0.11],[0.07,0.0],[0.055,-0.12],[0.001,-0.13]],steel,12);
-      up.position.y=-0.14; sh.add(up); P.push(up); });
-    [rig.elL,rig.elR].forEach(el=>{ const vam=lathe([[0.001,0.10],[0.058,0.085],[0.062,0.0],[0.048,-0.09],[0.001,-0.1]],steel,12);
-      vam.position.y=-0.13; el.add(vam); P.push(vam); });
-    // gorget
-    const gor=lathe([[0.001,0.05],[0.095,0.045],[0.108,0.0],[0.092,-0.03]],gold,16); gor.position.y=0.25; rig.chest.add(gor); P.push(gor);
-    // chest filigree
-    const fil=torus(0.075,0.011,gold,8,16); fil.position.set(0,0.13,0.145); fil.rotation.x=1.35; rig.chest.add(fil); P.push(fil);
-    // skirt plates
-    for(let i=0;i<9;i++){
-      const a=i/9*Math.PI*2;
-      const pl=plate(0.115,0.30,0.028,0.02, steel);
-      pl.position.set(Math.sin(a)*0.145,-0.17,Math.cos(a)*0.145);
-      pl.rotation.y=-a; pl.rotation.x=0.20; rig.hips.add(pl); P.push(pl);
-    }
-    const sc=plate(0.19,0.40,0.02,0.03, blue); sc.position.set(0,-0.17,0.145); sc.rotation.x=0.05; rig.hips.add(sc); P.push(sc);
-    const scb=plate(0.19,0.40,0.02,0.03, blue); scb.position.set(0,-0.17,-0.145); scb.rotation.x=-0.05; rig.hips.add(scb); P.push(scb);
-    // cape
-    const cape=makeCape(0.50,0.95, mkMat(0x2b55b0,{rough:0.92,side:THREE.DoubleSide,em:0x0a1a40,emi:0.30,map:T.clothTex}), gold);
-    cape.position.set(0,0.19,-0.125); cape.rotation.x=-0.20; rig.chest.add(cape); rig.cape=cape; P.push(cape);
-    // hair
-    const hair=mkMat(0xf2d79a,{rough:0.5,metal:0.15});
-    const back=sph(0.118,hair,16); back.scale.set(1.02,0.94,1.04); back.position.set(0,0.045,-0.012); rig.head.add(back); P.push(back);
-    const cap=sph(0.114,hair,16); cap.scale.set(1.02,0.78,1.0); cap.position.set(0,0.085,-0.02); rig.head.add(cap); P.push(cap);
-    const bun=sph(0.068,hair,12); bun.position.set(0,0.075,-0.115); rig.head.add(bun); P.push(bun);
-    for(let i=0;i<4;i++){ const s2=sph(0.032-i*0.004,hair,8); s2.position.set(0.055-i*0.008,-0.04-i*0.05,-0.10); rig.head.add(s2); }
-    for(let i=0;i<5;i++){ const b=cone(0.026,0.115,hair,6);
-      b.position.set(-0.062+i*0.031,0.085,0.078); b.rotation.x=0.55; b.rotation.z=(Math.random()-0.5)*0.25; rig.head.add(b); }
-    const cir=torus(0.10,0.010,gold,8,18); cir.rotation.x=Math.PI/2; cir.position.y=0.075; rig.head.add(cir); P.push(cir);
-    [-1,1].forEach(sx=>{ const e=sph(0.019,mkMat(0x6fd0ff,{em:0x6fd0ff,emi:3}),8); e.position.set(sx*0.042,0.015,0.098); rig.head.add(e); });
-    addArmArmour(rig,steel); addHelmet(rig,'saber',{main:steel,trim:gold,cloth:blue});
-    const sw=makeSword({len:1.25,width:0.10,glow:0x9fe8ff,grip:0x2a3f7a,wings:true});
-    sw.position.set(0,0.14,0.03); sw.rotation.set(0,0,0.14);
-    rig.handR.add(sw); rig.weapon=sw;
-  }
-
-  if(id==='gilgamesh'){
-    const gold=mkMat(0xe8bc46,{rough:0.18,metal:1,em:0x3a2600,emi:0.40,map:T.metalTex});
-    const dark=mkMat(0x5a3034,{rough:0.7,metal:0.2});
-    const red =mkMat(0xa8232e,{rough:0.8,metal:0.08,side:THREE.DoubleSide,map:T.clothTex});
-    rig.bodyMat=dark; rig.armorMat=gold; rig.trimMat=mkMat(0xffd77a,{rough:0.18,metal:1}); rig.maskMat=mkMat(0xd8ae4a,{rough:0.16,metal:1}); rig.clothMat=red;
-    rig.skinMat=mkMat(0xefd4bf,{rough:0.78});
-    addLimb(rig);
-    const cu=lathe([[0.001,0.26],[0.15,0.25],[0.20,0.16],[0.205,0.03],[0.175,-0.07]], gold, 20);
-    rig.chest.add(cu); P.push(cu);
-    [0.02,0.10,0.18].forEach(y=>{ const t2=torus(0.185,0.011,rig.trimMat,10,20); t2.rotation.x=Math.PI/2; t2.position.y=y; rig.chest.add(t2); P.push(t2); });
-    [-1,1].forEach(sx=>{
-      const p=lathe([[0.001,0.11],[0.085,0.10],[0.14,0.02],[0.14,-0.07],[0.095,-0.10],[0.001,-0.10]], gold, 18);
-      p.position.set(sx*0.235,0.15,0); rig.chest.add(p); P.push(p);
-      for(let i=0;i<3;i++){ const sp=cone(0.028,0.17,rig.trimMat,6);
-        sp.position.set(sx*(0.275+i*0.018),0.24-i*0.035,-0.05+i*0.05); sp.rotation.z=-sx*0.6; rig.chest.add(sp); P.push(sp); }
-    });
-    for(let i=0;i<11;i++){ const a=i/11*Math.PI*2;
-      const pl=plate(0.125,0.33,0.028,0.02, gold);
-      pl.position.set(Math.sin(a)*0.15,-0.18,Math.cos(a)*0.15); pl.rotation.y=-a; pl.rotation.x=0.17; rig.hips.add(pl); P.push(pl); }
-    const cape=makeCape(0.58,1.02, red, rig.trimMat);
-    cape.position.set(0,0.18,-0.14); cape.rotation.x=-0.18; rig.chest.add(cape); rig.cape=cape; P.push(cape);
-    const hair=mkMat(0xf0c85a,{rough:0.38,metal:0.55,em:0x3a2400,emi:0.35});
-    const back=sph(0.118,hair,16); back.scale.set(1.02,0.94,1.02); back.position.set(0,0.04,-0.008); rig.head.add(back); P.push(back);
-    const cap=sph(0.115,hair,16); cap.scale.set(1.02,0.8,1.0); cap.position.set(0,0.08,-0.015); rig.head.add(cap); P.push(cap);
-    for(let i=0;i<10;i++){ const a=(i/10)*Math.PI*2;
-      const sp=cone(0.03,0.16+Math.random()*0.09,hair,6);
-      sp.position.set(Math.cos(a)*0.066,0.115+Math.random()*0.04,Math.sin(a)*0.066-0.015);
-      sp.rotation.set(Math.sin(a)*0.75,0,Math.cos(a)*0.75); rig.head.add(sp); }
-    [-1,1].forEach(sx=>{ const e=torus(0.028,0.007,rig.trimMat,6,12); e.position.set(sx*0.10,-0.02,0.01); e.rotation.y=Math.PI/2; rig.head.add(e); });
-    [-1,1].forEach(sx=>{ const e=sph(0.019,mkMat(0xffd166,{em:0xffb347,emi:3}),8); e.position.set(sx*0.044,0.015,0.098); rig.head.add(e); });
-    addArmArmour(rig,gold); addHelmet(rig,'gilgamesh',{main:gold,trim:rig.trimMat,cloth:red});
-    const sw=makeSword({len:1.15,width:0.11,gold:0xffd166,blade:0xfff2c0,glow:0xffc861,glowI:0.9,grip:0x6a2a12});
-    sw.position.set(0,0.14,0.03); sw.rotation.set(0,0,0.14);
-    rig.handR.add(sw); rig.weapon=sw;
-  }
-
-  if(id==='alexander'){
-    const bronze=mkMat(0xbb8a46,{rough:0.3,metal:1,em:0x2a1400,emi:0.28,map:T.metalTex});
-    const leather=mkMat(0x3a2418,{rough:0.85,metal:0.1});
-    const red=mkMat(0xb02632,{rough:0.82,metal:0.05,side:THREE.DoubleSide,em:0x2a0505,emi:0.35,map:T.clothTex});
-    rig.bodyMat=leather; rig.armorMat=bronze; rig.trimMat=mkMat(0xd8a13a,{rough:0.28,metal:1}); rig.maskMat=mkMat(0x8a5a2a,{rough:0.3,metal:1}); rig.clothMat=red;
-    rig.skinMat=mkMat(0xe8c6a8,{rough:0.78});
-    addLimb(rig);
-    const cu=lathe([[0.001,0.26],[0.155,0.25],[0.21,0.16],[0.215,0.02],[0.185,-0.08]], bronze, 20);
-    rig.chest.add(cu); P.push(cu);
-    const med=sph(0.05,rig.trimMat,14); med.scale.set(1,1,0.45); med.position.set(0,0.14,0.185); rig.chest.add(med); P.push(med);
-    for(let i=0;i<3;i++){ const st=plate(0.29,0.032,0.018,0.01,leather); st.position.set(0,0.20-i*0.09,0.175); st.rotation.x=0.05; rig.chest.add(st); P.push(st); }
-    const p=lathe([[0.001,0.11],[0.08,0.10],[0.135,0.02],[0.135,-0.07],[0.001,-0.10]], bronze, 16);
-    p.position.set(-0.235,0.16,0); rig.chest.add(p); P.push(p);
-    const sp=cone(0.036,0.18,rig.trimMat,6); sp.position.set(-0.285,0.25,0); sp.rotation.z=0.55; rig.chest.add(sp); P.push(sp);
-    const cape=makeCape(0.72,1.2, red, rig.trimMat);
-    cape.position.set(0,0.19,-0.145); cape.rotation.x=-0.16; rig.chest.add(cape); rig.cape=cape; P.push(cape);
-    for(let i=0;i<12;i++){ const a=i/12*Math.PI*2;
-      const pl=plate(0.085,0.29,0.02,0.015, leather);
-      pl.position.set(Math.sin(a)*0.145,-0.17,Math.cos(a)*0.145); pl.rotation.y=-a; pl.rotation.x=0.19; rig.hips.add(pl); P.push(pl); }
-    const hair=mkMat(0xb4502a,{rough:0.55,metal:0.1});
-    const back=sph(0.12,hair,16); back.scale.set(1.02,0.96,1.02); back.position.set(0,0.045,-0.01); rig.head.add(back); P.push(back);
-    const cap=sph(0.116,hair,16); cap.scale.set(1.02,0.8,1.0); cap.position.set(0,0.085,-0.015); rig.head.add(cap); P.push(cap);
-    for(let i=0;i<7;i++){ const a=-0.9+i*0.3; const cl=cone(0.04,0.15,hair,6);
-      cl.position.set(Math.sin(a)*0.085,0.10,Math.cos(a)*0.055); cl.rotation.set(Math.cos(a)*0.6,0,-Math.sin(a)*0.6); rig.head.add(cl); }
-    const beard=sph(0.07,hair,12); beard.scale.set(1,0.65,0.62); beard.position.set(0,-0.075,0.05); rig.head.add(beard); P.push(beard);
-    [-1,1].forEach(sx=>{ const e=sph(0.019,mkMat(0xff9a5a,{em:0xff7a3a,emi:2.6}),8); e.position.set(sx*0.044,0.015,0.098); rig.head.add(e); });
-    addArmArmour(rig,bronze); addHelmet(rig,'alexander',{main:bronze,trim:rig.trimMat,cloth:hair});
-    const sw=makeSword({len:1.3,width:0.14,gold:0xd8a13a,blade:0xc8b8a0,glow:0xff9a5a,glowI:0.7,grip:0x4a2410});
-    sw.position.set(0,0.14,0.03); sw.rotation.set(0,0,0.14);
-    rig.handR.add(sw); rig.weapon=sw;
-    const sh=new THREE.Group(); sh.position.set(0,-0.05,0.03); sh.rotation.x=Math.PI/2;
-    const disc=cylm(0.30,0.30,0.045,bronze,22); disc.rotation.x=Math.PI/2; sh.add(disc);
-    const rimt=torus(0.30,0.022,rig.trimMat,8,26); sh.add(rimt);
-    const boss=sph(0.07,rig.trimMat,12); boss.scale.set(1,1,0.6); boss.position.z=0.035; sh.add(boss);
-    rig.handL.add(sh); rig.shield=sh;
-  }
-
-  rig.root.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=false; } });
-  return rig;
+  // the summoned heroes are anime characters on the same skeleton as the player
+  const ah=createAnimeHeroStyled(id);
+  return {root:ah.root, anime:ah, parts:[]};
 }
 
 /* ---------------- the player's mage (act one body) ---------------- */
@@ -1838,8 +1711,9 @@ function makeActor(rig, kind){
     id:++ACTOR_SEQ, rig, kind, pos:new THREE.Vector3(), yaw:0, vel:new THREE.Vector3(),
     state:'idle', stateT:0, groundSpeed:0, runPhase:0, bobY:0,
     hp:100, maxHp:100, atk:12, speed:5.2, range:2.8,
-    alive:true, invuln:0, attackHit:false
+    alive:true, invuln:0, attackHit:false, atkKind:1, combo:0, atkCd:0
   };
+  if(rig.anime){ a.anime=rig.anime; scene.add(rig.root); return a; }
   // lift the character out of pure black: a little self-illumination on its own
   // colours, so it stays readable in the darkest part of the map
   rig.root.traverse(o=>{
@@ -3397,6 +3271,15 @@ function toggleControl(){
 /* dev harness: ?dev=start|relic|battle|summon */
 function runDev(k){
   if(k==='start'){ startGame(); return; }
+  if(k==='heroes'){ startGame();
+    ['saber','gilgamesh','alexander'].forEach((id,i)=>{
+      const ah=createAnimeHeroStyled(id); scene.add(ah.root);
+      const a={id:++ACTOR_SEQ,rig:{root:ah.root},anime:ah,kind:'hero',
+        pos:new THREE.Vector3((i-1)*1.3,0,14.6),yaw:Math.PI,state:'idle',stateT:0,groundSpeed:0,runPhase:0,alive:true,bobY:0};
+      updaters.push((dt,t)=>ah.pose({x:a.pos.x,y:0,z:a.pos.z,yaw:Math.PI,speed:0,phase:0,atk:null,dodge:0,hurt:0,dead:false,deadT:0,accLean:0,turnLean:0},dt,t));
+    });
+    player.pos.set(0,0,17.4); camState.yaw=0; camState.dist=2.4; camState.pitch=0.02;
+    return; }
   if(k==='swing'){ startGame(); camState.dist=3.6; camState.pitch=0.10;
     const camOff=parseFloat(qs.get('cam')||'0');
     window.__swing=true;
